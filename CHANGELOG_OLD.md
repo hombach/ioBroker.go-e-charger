@@ -17,16 +17,16 @@ This adapter integrates one or more go-e Charger wallboxes into your ioBroker ho
 ## Changelog - OLD CHANGES
 ## 1.10.1 (2026-10-31)
 
-- (hombach) an unreachable charger (e.g. without power) is now shown offline: its info.connection turns false, live readings are cleared and it is left out of ChargeManager and current budget until it answers again; the error is logged once instead of every cycle
-- (hombach) added read-only state info.ipAddress with the configured IP address of each charger
-- (hombach) log messages now name a charger by its configured name (e.g. charger "WEST - Tesla" (192.168.11.181)) instead of its number; the number is only used when no name is configured
+- (HombachC) an unreachable charger (e.g. without power) is now shown offline: its info.connection turns false, live readings are cleared and it is left out of ChargeManager and current budget until it answers again; the error is logged once instead of every cycle
+- (HombachC) added read-only state info.ipAddress with the configured IP address of each charger
+- (HombachC) log messages now name a charger by its configured name (e.g. charger "WEST - Tesla" (192.168.11.181)) instead of its number; the number is only used when no name is configured
 - (typhosj) ChargeManager: new state `Settings.PhaseMode` switches between fixed one-phase, fixed three-phase and automatic phase switching at runtime; the instance option now only makes the automatic mode available
 
 ## 1.10.0 (2026-10-29)
 
-- (hombach) improved log message for invalid wallbox responses (no longer suggests checking the IP)
-- (hombach) fixed maxAmpTotal config: default 16 A, max 64 A consistent between admin and code
-- (hombach) fixed outdated native defaults in io-package.json (e.g. subtractSelfConsumption undefined on new installs)
+- (HombachC) improved log message for invalid wallbox responses (no longer suggests checking the IP)
+- (HombachC) fixed maxAmpTotal config: default 16 A, max 64 A consistent between admin and code
+- (HombachC) fixed outdated native defaults in io-package.json (e.g. subtractSelfConsumption undefined on new installs)
 - (typhosj) with ChargeNOW and ChargeManager both off, the adapter no longer aborts a charge it did not start - a charge started from the go-e app, the button or after a charger restart used to be cut off in the next cycle, until the vehicle gave up
 - (typhosj) ChargeNOW now switches itself off when the vehicle is unplugged, and with the option above when the vehicle stops drawing power; it used to hold the charge release until switched off by hand, so the next vehicle plugged in started charging at the full ChargeNOW current. While ChargeNOW waits for a vehicle, nothing is sent to the charger
 - (typhosj) ChargeNOW and ChargeManager are now exclusive: switching one on switches the other off, instead of ChargeNOW silently taking precedence
@@ -40,8 +40,8 @@ This adapter integrates one or more go-e Charger wallboxes into your ioBroker ho
 - (typhosj) new state `Wallbox_X.Power.GridFrequency` shows the grid frequency the charger measures, in Hz; hardware gen 3 and newer with HTTP API v2 enabled only, and it stays empty while the charger reports the frequency as unknown [#898]
 - (typhosj) new state `Wallbox_X.info.chargeState` explains why the charger is charging or not - waiting for a vehicle, charging the home battery first, not enough PV surplus, ramping up to the start current, charging, current budget exhausted, both modes off; every change of the reason is also logged once. A charger that never started used to leave no trace in the log, because most of these reasons were only logged together with a write to the charger
 - (typhosj) ChargeManager: new per-wallbox option to withdraw the charge release when the vehicle draws no power for 5 minutes - vehicles such as the Renault Zoe otherwise stay in charging mode, e.g. in the evening when the battery bonus keeps the release active (reported by a user)
-- (hombach) phase voltages and grid frequency are rounded to 2 decimal places
-- (hombach) updated dependencies
+- (HombachC) phase voltages and grid frequency are rounded to 2 decimal places
+- (HombachC) updated dependencies
 
 ## 1.8.1 (2026-10-11)
 
@@ -50,30 +50,30 @@ This adapter integrates one or more go-e Charger wallboxes into your ioBroker ho
 
 ## 1.8.0 (2026-10-04)
 
-- (hombach) added an installation-wide total current budget (maximum total charging current) that caps the summed current of all wallboxes to protect a shared fuse, serving ChargeNOW before ChargeManager and keeping a wallbox without a connected vehicle off so idle wallboxes neither trip the fuse nor starve one that is already charging
-- (hombach) the total current budget now follows the measured charging current: a wallbox that draws less than allowed has its unused current reclaimed after a dwell and handed to the next wallbox, growing back one ampere per cycle when it uses what it gets - reductions are always applied before increases so the summed current never exceeds the fuse
-- (hombach) added concise debug logging for the ChargeManager control loops (surplus sharing, phase switching, total current budget)
-- (hombach) docs: documented the total current budget
+- (HombachC) added an installation-wide total current budget (maximum total charging current) that caps the summed current of all wallboxes to protect a shared fuse, serving ChargeNOW before ChargeManager and keeping a wallbox without a connected vehicle off so idle wallboxes neither trip the fuse nor starve one that is already charging
+- (HombachC) the total current budget now follows the measured charging current: a wallbox that draws less than allowed has its unused current reclaimed after a dwell and handed to the next wallbox, growing back one ampere per cycle when it uses what it gets - reductions are always applied before increases so the summed current never exceeds the fuse
+- (HombachC) added concise debug logging for the ChargeManager control loops (surplus sharing, phase switching, total current budget)
+- (HombachC) docs: documented the total current budget
 - (typhosj) the phase mode (`psm`) is now only written when the charger reports a different mode instead of every cycle, because it is a stored charger setting
 - (typhosj) ChargeManager: no charge release, charging current or phase switch is sent while no vehicle is plugged in, and an unchanged release or current is no longer re-sent every cycle - each write woke the charger's LEDs
 - (typhosj) the charging current is no longer re-sent every cycle: the charger reports a written `amx` back as 0 and only shows the applied current in `amp`, so the check for an unchanged value never matched
 - (typhosj) the charge release is no longer re-sent on every single cycle while the vehicle reports that it has finished charging - the charger confirms each write and keeps ignoring it, for up to 90 minutes in one logged case; it is still retried, just at a lower rate after the first five minutes
 - (typhosj) ChargeManager: the charging current no longer follows a one-ampere change of its target, so a passing cloud no longer makes it step back and forth every cycle
 - (typhosj) ChargeManager: a running charge now follows a falling surplus down to the minimum current - the 10 A start current also applied to a running charge, so currents between the minimum and 10 A were never written and the charger stayed at the 10 A written last, drawing the difference from the grid or the home battery until the surplus recovered or the shutdown delay ran out
-- (hombach) updated dependencies
+- (HombachC) updated dependencies
 
 ## 1.7.0 (2026-09-18)
 
 - (typhosj) admin: the wallbox list now explains that its order is the ChargeManager priority - the first entry receives the PV surplus first, later entries only the remainder
 - (typhosj) ChargeManager: the PV surplus is now shared between all wallboxes instead of being offered to each one in full; wallboxes are served in configuration order, so the first entry has priority and later ones only receive the remaining surplus
 - (typhosj) ChargeManager: a wallbox without a connected vehicle no longer reserves surplus and can no longer starve a wallbox that has a car waiting
-- (hombach) ChargeManager: optional automatic 1-/3-phase switching per wallbox (gen 3+, off by default) - switches up when one-phase charging saturates and back down when the surplus can no longer sustain three phases, with a dwell time to prevent flapping
-- (hombach) fixed: automatic phase switching no longer overwrites the manual `Settings.Charge3Phase` request - the automatic decision is now tracked internally, so the user's manual 1-/3-phase setting is preserved (and no longer persisted across restarts as if the user had set it)
-- (hombach) docs: clarified the multi-wallbox behaviour (list order = priority) and noted that no combined current limit across wallboxes is enforced yet
-- (hombach) updated axios
-- (hombach) switch to iobroker testing 6.x
-- (hombach) fixed repochecker warnings
-- (hombach) added node 26 tests
+- (HombachC) ChargeManager: optional automatic 1-/3-phase switching per wallbox (gen 3+, off by default) - switches up when one-phase charging saturates and back down when the surplus can no longer sustain three phases, with a dwell time to prevent flapping
+- (HombachC) fixed: automatic phase switching no longer overwrites the manual `Settings.Charge3Phase` request - the automatic decision is now tracked internally, so the user's manual 1-/3-phase setting is preserved (and no longer persisted across restarts as if the user had set it)
+- (HombachC) docs: clarified the multi-wallbox behaviour (list order = priority) and noted that no combined current limit across wallboxes is enforced yet
+- (HombachC) updated axios
+- (HombachC) switch to iobroker testing 6.x
+- (HombachC) fixed repochecker warnings
+- (HombachC) added node 26 tests
 
 ## 1.6.1 (2026-09-04)
 
@@ -81,252 +81,252 @@ This adapter integrates one or more go-e Charger wallboxes into your ioBroker ho
 
 ## 1.6.0 (2026-08-29)
 
-- (hombach) added optional per-wallbox minimum and maximum charging current, applied to both ChargeManager and ChargeNOW and always kept within the installation-wide maximum
-- (hombach) the per-wallbox current limits now also respect the charger's reported hardware caps (absolute max, cable limit, minimum charging current), published as `info.hardwareMaxChargeCurrent` / `info.hardwareMinChargeCurrent`
+- (HombachC) added optional per-wallbox minimum and maximum charging current, applied to both ChargeManager and ChargeNOW and always kept within the installation-wide maximum
+- (HombachC) the per-wallbox current limits now also respect the charger's reported hardware caps (absolute max, cable limit, minimum charging current), published as `info.hardwareMaxChargeCurrent` / `info.hardwareMinChargeCurrent`
 - (typhosj) ChargeManager: added home-battery modes (disabled, minimum SoC, battery priority); installations without a home battery no longer need a constant helper state
 - (typhosj) ChargeManager: added a battery SoC hysteresis and an optional maximum SoC age so surplus control stops on stale battery data
-- (hombach) admin: moved the maximum charging current to the standard settings tab and clarified that it is an installation-wide limit of the shared power supply, valid for all wallboxes and both charging modes
+- (HombachC) admin: moved the maximum charging current to the standard settings tab and clarified that it is an installation-wide limit of the shared power supply, valid for all wallboxes and both charging modes
 
 ## 1.5.0 (2026-08-25)
 
-- (hombach) ChargeManager: grid reserve power and maximum battery bonus are now configurable (defaults 100 W / 2000 W) (#852)
-- (hombach) ChargeManager: minimum and maximum surplus charging current are now configurable, with the maximum raised to up to 32 A (#852)
-- (hombach) the configurable maximum charging current now caps ChargeNOW as well
-- (hombach) admin: moved the ChargeManager settings into their own configuration tab, separate from the standard settings
+- (HombachC) ChargeManager: grid reserve power and maximum battery bonus are now configurable (defaults 100 W / 2000 W) (#852)
+- (HombachC) ChargeManager: minimum and maximum surplus charging current are now configurable, with the maximum raised to up to 32 A (#852)
+- (HombachC) the configurable maximum charging current now caps ChargeNOW as well
+- (HombachC) admin: moved the ChargeManager settings into their own configuration tab, separate from the standard settings
 
 ## 1.4.1 (2026-08-23)
 
 - (typhosj) refactored the ChargeManager control decision into a deterministic, unit-tested function (#846); behavior unchanged
-- (hombach) fixed vulnerabilities
+- (HombachC) fixed vulnerabilities
 
 ## 1.4.0 (2026-08-10)
 
-- (hombach) added info.unlockedByRFIDName with the name of the current session's RFID card, in parallel to unlockedByRFIDNo (#634)
-- (hombach) projectUtils: use extendObject instead of setObject in forceMode so user customizations survive restarts
-- (hombach) projectUtils: fixed min/max/step value of 0 being dropped from number state definitions
+- (HombachC) added info.unlockedByRFIDName with the name of the current session's RFID card, in parallel to unlockedByRFIDNo (#634)
+- (HombachC) projectUtils: use extendObject instead of setObject in forceMode so user customizations survive restarts
+- (HombachC) projectUtils: fixed min/max/step value of 0 being dropped from number state definitions
 
 ## 1.3.1 (2026-08-06)
 
-- (hombach) fixed "unlocked by RFID" always 0 on gen 3+ chargers: API V2 uses the "trx" key instead of "uby" (#634)
-- (hombach) live data is now refreshed every cycle in all modes, so read-only monitoring stays up to date
-- (hombach) API V2 not being reachable is now a single warning instead of an error (normal on hardware gen 1/2)
+- (HombachC) fixed "unlocked by RFID" always 0 on gen 3+ chargers: API V2 uses the "trx" key instead of "uby" (#634)
+- (HombachC) live data is now refreshed every cycle in all modes, so read-only monitoring stays up to date
+- (HombachC) API V2 not being reachable is now a single warning instead of an error (normal on hardware gen 1/2)
 - (typhosj) use generic go-e brand logo as adapter icon (#843)
 
 ## 1.3.0 (2026-08-04)
 
-- (hombach) added info.accessControlState (go-e access_state: 0 = open, 1 = RFID/App required, 2 = price/automatic) (#634)
-- (hombach) tightened TypeScript types for go-e API response fields (removed any)
+- (HombachC) added info.accessControlState (go-e access_state: 0 = open, 1 = RFID/App required, 2 = price/automatic) (#634)
+- (HombachC) tightened TypeScript types for go-e API response fields (removed any)
 
 ## 1.2.1 (2026-07-31)
 
 - (typhosj) made ChargeManager surplus control more fail-safe: input validation, current clamped to 0-16 A, resilience of state-machine loop (#841)
-- (hombach) added support for firmware V60.5 (#800) and V60.6 (#844)
+- (HombachC) added support for firmware V60.5 (#800) and V60.6 (#844)
 - (typhosj) added ChargeManager PV surplus configuration guide (#842)
-- (hombach) corrected no-battery helper-state recommendation for ChargeManager
+- (HombachC) corrected no-battery helper-state recommendation for ChargeManager
 
 ## 1.2.0 (2026-07-12)
 
-- (hombach) added statisticsGlobal.chargePower state with the current total charging power of all chargers
-- (hombach) removed chai-based unit test dependencies; modernized test harness to Node.js assert (fixes Appveyor, #836)
+- (HombachC) added statisticsGlobal.chargePower state with the current total charging power of all chargers
+- (HombachC) removed chai-based unit test dependencies; modernized test harness to Node.js assert (fixes Appveyor, #836)
 
 ## 1.1.0 (2026-07-05)
 
-- (hombach) fixed reading of "unlocked by RFID" (uby) on gen 3+ chargers via API V2
-- (hombach) read-only mode now suppresses all control commands (charge release, charging current, phase switching)
+- (HombachC) fixed reading of "unlocked by RFID" (uby) on gen 3+ chargers via API V2
+- (HombachC) read-only mode now suppresses all control commands (charge release, charging current, phase switching)
 - (ioBroker-Bot) Adapter requires admin >= 7.8.23 now.
 
 ## 1.0.4 (2026-07-04)
 
-- (hombach) harmonized i18n files
-- (hombach) improved README and English texts
-- (hombach) reworked translations in all languages
-- (hombach) added 5s timeout to all HTTP requests to chargers
-- (hombach) fixed adapter stop when no charger is reachable at startup; warn per unreachable charger
-- (hombach) fixed German fallback text for RFID card channel names
-- (hombach) added upper bound validation for cycle time
-- (hombach) added link to manufacturer's website
+- (HombachC) harmonized i18n files
+- (HombachC) improved README and English texts
+- (HombachC) reworked translations in all languages
+- (HombachC) added 5s timeout to all HTTP requests to chargers
+- (HombachC) fixed adapter stop when no charger is reachable at startup; warn per unreachable charger
+- (HombachC) fixed German fallback text for RFID card channel names
+- (HombachC) added upper bound validation for cycle time
+- (HombachC) added link to manufacturer's website
 
 ## 1.0.3 (2026-07-03)
 
-- (hombach) added translations
-- (hombach) fixed state roles
+- (HombachC) added translations
+- (HombachC) fixed state roles
 
 ## 1.0.2 (2026-07-01)
 
-- (hombach) fix RFID data readout for gen 3+ chargers via API V2 (#802)
-- (hombach) prepared for beta repo
-- (hombach) eliminate yarn
-- (hombach) upgraded adapter-core
-- (hombach) updated axios
+- (HombachC) fix RFID data readout for gen 3+ chargers via API V2 (#802)
+- (HombachC) prepared for beta repo
+- (HombachC) eliminate yarn
+- (HombachC) upgraded adapter-core
+- (HombachC) updated axios
 
 ## 1.0.1 (2026-05-17)
 
-- (hombach) fix total stats
-- (hombach) fix adapter checker findings
-- (hombach) fix docu
-- (hombach) fix tsconfig
+- (HombachC) fix total stats
+- (HombachC) fix adapter checker findings
+- (HombachC) fix docu
+- (HombachC) fix tsconfig
 
 ## 1.0.0 (2026-05-17)
 
-- (hombach) BREAKING: switched to multi charger support (#801), (#807)
-- (hombach) BREAKING: adapter needs node 22 now
-- (hombach) adapter requires admin >=7.6.20 now
-- (hombach) updated typescript from 5.9.3 to 6.0.3
-- (hombach) added RFID info (name, id, consumption) (#802)
+- (HombachC) BREAKING: switched to multi charger support (#801), (#807)
+- (HombachC) BREAKING: adapter needs node 22 now
+- (HombachC) adapter requires admin >=7.6.20 now
+- (HombachC) updated typescript from 5.9.3 to 6.0.3
+- (HombachC) added RFID info (name, id, consumption) (#802)
 
 ## 0.21.4 (2026-04-19)
 
-- (hombach) prepare multi-charger support
-- (hombach) update axios
-- (hombach) switch to ES2023 code
-- (hombach) fix vulnerabilities
+- (HombachC) prepare multi-charger support
+- (HombachC) update axios
+- (HombachC) switch to ES2023 code
+- (HombachC) fix vulnerabilities
 
 ## 0.21.3 (2026-01-01)
 
-- (hombach) added support for firmware V60.0
-- (hombach) added support for firmware V60.1
-- (hombach) added support for firmware V60.2
-- (hombach) year 2026 changes
-- (hombach) update axios
-- (hombach) update iobroker/testing (#759)
+- (HombachC) added support for firmware V60.0
+- (HombachC) added support for firmware V60.1
+- (HombachC) added support for firmware V60.2
+- (HombachC) year 2026 changes
+- (HombachC) update axios
+- (HombachC) update iobroker/testing (#759)
 
 ## 0.21.2 (2025-10-19)
 
-- (hombach) update NPM deployment system
-- (hombach) code optimizations
+- (HombachC) update NPM deployment system
+- (HombachC) code optimizations
 
 ## 0.21.1 (2025-09-26)
 
-- (hombach) update adapter-core
-- (hombach) update adapter-dev (#742)
-- (hombach) update chai system (#729)
-- (hombach) fix vulnerability with axios
+- (HombachC) update adapter-core
+- (HombachC) update adapter-dev (#742)
+- (HombachC) update chai system (#729)
+- (HombachC) fix vulnerability with axios
 
 ## 0.21.0 (2025-08-17)
 
-- (hombach) BREAKING: dropped node.js 18 support
-- (hombach) BREAKING: dropped js-controller 5 support
-- (hombach) add tests for node 24
-- (hombach) remove tests for node 18
-- (hombach) fix vulnerability
+- (HombachC) BREAKING: dropped node.js 18 support
+- (HombachC) BREAKING: dropped js-controller 5 support
+- (HombachC) add tests for node 24
+- (HombachC) remove tests for node 18
+- (HombachC) fix vulnerability
 
 ## 0.20.3 (2025-07-17)
 
-- (hombach) add state for unlocked by (#634)
-- (hombach) added support for firmware V59.4 (#716)
+- (HombachC) add state for unlocked by (#634)
+- (HombachC) added support for firmware V59.4 (#716)
 
 ## 0.20.2 (2025-03-20)
 
-- (hombach) fix error in statechange recognition (#637)
-- (hombach) fix axios
+- (HombachC) fix error in statechange recognition (#637)
+- (HombachC) fix axios
 
 ## 0.20.1 (2025-03-05)
 
-- (hombach) bump dependencies
+- (HombachC) bump dependencies
 
 ## 0.20.0 (2025-02-23)
 
-- (hombach) change to admin 7.4.10 as recommended by ioBroker
+- (HombachC) change to admin 7.4.10 as recommended by ioBroker
 
 ## 0.19.8 (2025-01-28)
 
-- (hombach) roll back bad ioBroker.testing
-- (hombach) added support for firmware V57.0 (#659)
-- (hombach) added support for firmware V57.1 (#660)
+- (HombachC) roll back bad ioBroker.testing
+- (HombachC) added support for firmware V57.0 (#659)
+- (HombachC) added support for firmware V57.1 (#660)
 
 ## 0.19.7 (2025-01-25)
 
-- (hombach) added support for firmware V56.11 (#658)
+- (HombachC) added support for firmware V56.11 (#658)
 
 ## 0.19.6 (2025-01-23)
 
-- (hombach) added support for firmware V56.9 (#657)
-- (hombach) ported adapter to TypeScript
-- (hombach) switch to ES2022
-- (hombach) fixed chai
+- (HombachC) added support for firmware V56.9 (#657)
+- (HombachC) ported adapter to TypeScript
+- (HombachC) switch to ES2022
+- (HombachC) fixed chai
 
 ## 0.19.5 (2025-01-01)
 
-- (hombach) harmonize tests, add tests for node 22
-- (hombach) fix bug in state subscription
-- (hombach) replace deprecated async state access
-- (hombach) year 2025 changes
+- (HombachC) harmonize tests, add tests for node 22
+- (HombachC) fix bug in state subscription
+- (HombachC) replace deprecated async state access
+- (HombachC) year 2025 changes
 
 ## 0.19.4 (2024-08-14)
 
-- (hombach) fixed vulnerability in dependency
+- (HombachC) fixed vulnerability in dependency
 
 ## 0.19.3 (2024-08-03)
 
-- (hombach) added support for firmware V56.8
+- (HombachC) added support for firmware V56.8
 
 ## 0.19.2 (2024-08-03)
 
-- (hombach) added support for firmware V56.2
+- (HombachC) added support for firmware V56.2
 
 ## 0.19.1 (2024-06-11)
 
-- (hombach) fixed known vulnerability in dependency
+- (HombachC) fixed known vulnerability in dependency
 
 ## 0.19.0 (2024-05-30)
 
-- (hombach) intruduced possibility to not subtract charger power from homeconsumption
+- (HombachC) intruduced possibility to not subtract charger power from homeconsumption
 
 ## 0.18.1 (2024-05-28)
 
-- (hombach) change test procedure to ioBroker standard
-- (hombach) revert eslint to 8.57
-- (hombach) add info.connection state (#564)
-- (hombach) add node 21 tests
-- (hombach) handle not reachable chargers (#563)
+- (HombachC) change test procedure to ioBroker standard
+- (HombachC) revert eslint to 8.57
+- (HombachC) add info.connection state (#564)
+- (HombachC) add node 21 tests
+- (HombachC) handle not reachable chargers (#563)
 
 ## 0.18.0 (2024-04-19)
 
-- (hombach) BREAKING: dropped support for node.js 16 (#558)
-- (hombach) BREAKING: js-controller >= 5 is required (#559)
-- (hombach) updated adapter-core to 3.1.4
+- (HombachC) BREAKING: dropped support for node.js 16 (#558)
+- (HombachC) BREAKING: js-controller >= 5 is required (#559)
+- (HombachC) updated adapter-core to 3.1.4
 
 ## 0.17.5 (2024-03-27)
 
-- (hombach) smaller logo
-- (hombach) corrected io-package.json according to new schema
+- (HombachC) smaller logo
+- (HombachC) corrected io-package.json according to new schema
 
 ## 0.17.4 (2024-03-27)
 
-- (hombach) added support for firmware V56.1
+- (HombachC) added support for firmware V56.1
 
 ## 0.17.3 (2024-03-27)
 
-- (hombach) Update github workflows
-- (hombach) update adapter-core to 3.0.6
+- (HombachC) Update github workflows
+- (HombachC) update adapter-core to 3.0.6
 
 ## 0.17.2 (2024-01-16)
 
-- (hombach) Fix error in calling API V2 on old HW
+- (HombachC) Fix error in calling API V2 on old HW
 
 ## 0.17.1 (2024-01-10)
 
-- (hombach) Fix phases calculation error (#533)
+- (HombachC) Fix phases calculation error (#533)
 
 ## 0.17.0 (2024-01-10)
 
-- (hombach) BREAKING: dropped support for js-controller 3.x
-- (hombach) Implement API V2 to get and switch charging phases
-- (hombach) optimized sentry logging
+- (HombachC) BREAKING: dropped support for js-controller 3.x
+- (HombachC) Implement API V2 to get and switch charging phases
+- (HombachC) optimized sentry logging
 
 ## 0.16.3 (2023-12-23)
 
-- (hombach) add support for V055.8
-- (hombach) year 2024 changes
+- (HombachC) add support for V055.8
+- (HombachC) year 2024 changes
 
 ## 0.16.2 (2023-11-19)
 
-- (hombach) add support for V055.5 & V055.7
-- (hombach) Change Sentry logging to new project
+- (HombachC) add support for V055.5 & V055.7
+- (HombachC) Change Sentry logging to new project
 
 ## 0.16.1 (2023-11-19)
 
-- (hombach) Add support for V054.11
+- (HombachC) Add support for V054.11
 
 ## 0.16.0 (2023-11-18)
 
