@@ -950,6 +950,11 @@ export function planningPhases(pendingPhases: number | null, enabledPhases: numb
  * switch during a charge went through within 20 seconds. So the switch waits until the release is
  * active, and a switch that would be followed by a withdrawal right away is not written at all.
  *
+ * On a go-e V4 (firmware 60.6) a release given via API v1 (`alw=1` over `/mqtt`) sets `frc` to 2
+ * within one poll, before the charger reports `alw` itself; withdrawing sets `frc` 1. So no `alw`
+ * fallback is needed on gen 3+. Chargers that only speak API v1 (Gemini, HOME+) are untested
+ * (https://github.com/hombach/ioBroker.go-e-charger/pull/929#issuecomment-7210582588).
+ *
  * @param forceState `frc` the charger reports
  * @param action What the ChargeManager does with the charger this cycle
  * @returns `true` only while charging is forced on and not about to be switched off
