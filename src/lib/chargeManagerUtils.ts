@@ -136,6 +136,11 @@ export interface ChargeCalculationInput {
 	reservePower: number;
 	/** Maximum power released by the priority battery curve in watts */
 	maximumBatteryBonus: number;
+	/**
+	 * Learned supply limit in watts (see {@link updateSupplyLimit}); caps the surplus at the limit
+	 * minus the rest of the house load and the reserve. `null`, absent or not finite: no limit
+	 */
+	supplyLimit?: number | null;
 	/** Highest current the ChargeManager may assign */
 	maximumChargeCurrent: number;
 	/** Number of active charging phases */
@@ -176,6 +181,8 @@ export interface ChargeManagerDecision {
 	optimalCurrent: number | null;
 	/** Internal state to retain for the next control cycle */
 	nextState: ChargeManagerState;
+	/** Only present (`true`) when the learned supply limit, not the surplus, set the target */
+	supplyLimited?: boolean;
 }
 
 /** One validated go-e API command. */
@@ -264,7 +271,25 @@ export function calculateAvailableSurplusPower(input: FleetSurplusInput): number
 		input.batteryMode === "priority" && input.batterySoc !== null && input.minBatterySoc < 100
 			? Math.max(0, (input.maximumBatteryBonus / (100 - input.minBatterySoc)) * (input.batterySoc - input.minBatterySoc))
 			: 0;
-	return input.solarPower - input.houseConsumption + (input.subtractChargerPower ? input.chargerPower : 0) - input.reservePower + batteryOffset;
+	const surplus = input.solarPower - input.houseConsumption + (input.subtractChargerPower ? input.chargerPower : 0) - input.reservePower + batteryOffset;
+	if (typeof input.supplyLimit !== "number" || !Number.isFinite(input.supplyLimit)) {
+		return surplus;
+	}
+	// the learned supply limit covers the whole house; the rest of the house load is served first
+	const otherLoad = input.subtractChargerPower ? input.houseConsumption - input.chargerPower : input.houseConsumption;
+	return Math.min(surplus, input.supplyLimit - otherLoad - input.reservePower);
+}
+
+/**
+ * Whether the learned supply limit, not the surplus formula, sets the available power.
+ *
+ * @param input Current energy-management inputs including the supply limit
+ * @returns `true` only when both values are valid and the limit is the lower one
+ */
+export function isSupplyLimited(input: FleetSurplusInput): boolean {
+	const limited = calculateAvailableSurplusPower(input);
+	const unlimited = calculateAvailableSurplusPower({ ...input, supplyLimit: null });
+	return limited !== null && unlimited !== null && limited < unlimited;
 }
 
 /**
@@ -355,9 +380,11 @@ export const CURRENT_DEADBAND = 2;
  * @param target Newly calculated target
  * @param maximum Maximum current allowed by the ChargeManager
  * @param minimum Minimum current allowed by the ChargeManager
+ * @param followDown Follow a downward gap of one ampere as well - set while the learned supply
+ *        limit sets the target, because the ampere the deadband keeps is drawn from the grid there
  * @returns A finite target between 0 and the configured maximum
  */
-export function stepChargeCurrent(current: number, target: number, maximum = MAX_CHARGE_CURRENT, minimum = MIN_CHARGE_CURRENT): number {
+export function stepChargeCurrent(current: number, target: number, maximum = MAX_CHARGE_CURRENT, minimum = MIN_CHARGE_CURRENT, followDown = false): number {
 	const safeMaximum = Number.isInteger(maximum) && maximum >= MIN_CHARGE_CURRENT && maximum <= MAX_CHARGE_CURRENT ? maximum : MAX_CHARGE_CURRENT;
 	const safeMinimum = Number.isInteger(minimum) && minimum >= MIN_CHARGE_CURRENT && minimum <= safeMaximum ? minimum : MIN_CHARGE_CURRENT;
 	const safeCurrent = Number.isFinite(current) ? Math.max(0, Math.min(Math.trunc(current), safeMaximum)) : 0;
@@ -372,7 +399,7 @@ export function stepChargeCurrent(current: number, target: number, maximum = MAX
 	const start = resolveStartChargeCurrent(safeMinimum, safeMaximum);
 	const reachesStart = safeCurrent < start && safeTarget >= start;
 	const atRangeEnd = safeTarget <= safeMinimum || safeTarget === safeMaximum || reachesStart;
-	if (atRangeEnd || Math.abs(gap) >= CURRENT_DEADBAND) {
+	if (atRangeEnd || Math.abs(gap) >= CURRENT_DEADBAND || (followDown && gap < 0)) {
 		return safeCurrent + Math.sign(gap);
 	}
 	return safeCurrent;
@@ -423,7 +450,9 @@ export function decideChargeManager(input: ChargeManagerControllerInput): Charge
 		};
 	}
 
-	const currentAmp = stepChargeCurrent(input.state.currentAmp, optimalCurrent, input.maximumChargeCurrent, input.minimumChargeCurrent);
+	const supplyLimited = isSupplyLimited(input);
+	const tagged = (decision: ChargeManagerDecision): ChargeManagerDecision => (supplyLimited ? { ...decision, supplyLimited: true } : decision);
+	const currentAmp = stepChargeCurrent(input.state.currentAmp, optimalCurrent, input.maximumChargeCurrent, input.minimumChargeCurrent, supplyLimited);
 	const startChargeCurrent = resolveStartChargeCurrent(input.minimumChargeCurrent, input.maximumChargeCurrent);
 	// while ramping up to a raised minimum current the target is briefly below the minimum;
 	// do not count that as an insufficient-surplus cycle
@@ -434,39 +463,167 @@ export function decideChargeManager(input: ChargeManagerControllerInput): Charge
 	// the start current only guards the release; with the start as the floor a running charge kept
 	// the current written last while the ramp went down to the minimum (2026-09-26 17:50)
 	if (currentAmp >= (input.released === true ? input.minimumChargeCurrent : startChargeCurrent)) {
-		return {
+		return tagged({
 			action: "enable",
 			reason: "charging-current",
 			optimalCurrent,
 			nextState: { currentAmp, shutdownDelay },
-		};
+		});
 	}
 
 	if (currentAmp < input.minimumChargeCurrent) {
 		if (shutdownDelay > SHUTDOWN_DELAY_CYCLES) {
 			shutdownDelay = 0;
-			return {
+			return tagged({
 				action: "disable",
 				reason: "insufficient-surplus",
 				optimalCurrent,
 				nextState: { currentAmp, shutdownDelay },
-			};
+			});
 		}
 
-		return {
+		return tagged({
 			action: "hold",
 			reason: "shutdown-delay",
 			optimalCurrent,
 			nextState: { currentAmp, shutdownDelay },
-		};
+		});
 	}
 
-	return {
+	return tagged({
 		action: "hold",
 		reason: "hysteresis",
 		optimalCurrent,
 		nextState: { currentAmp, shutdownDelay },
-	};
+	});
+}
+
+/** Default grid import in watts above which the house counts as drawing from the grid while charging (admin `supplyLimitImportThreshold`) */
+export const DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD = 150;
+/** Default minutes the grid import has to persist before a first supply limit is learned (admin `supplyLimitImportMinutes`) */
+export const DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES = 2;
+/** Default watts per minute the learned supply limit rises while no grid import is seen (admin `supplyLimitRelaxRate`) */
+export const DEFAULT_SUPPLY_LIMIT_RELAX_RATE = 250;
+/**
+ * Accepted ranges [minimum, maximum] of the supply limit settings, the same as in the admin UI. A
+ * threshold below 50 W would follow the control deviation of the inverter, a relax rate of 0 would
+ * never drop a limit.
+ */
+export const SUPPLY_LIMIT_RANGES = {
+	importThreshold: [50, 2000],
+	importMinutes: [0, 30],
+	relaxRate: [10, 5000],
+} as const satisfies Record<keyof SupplyLimitOptions, readonly [number, number]>;
+
+/**
+ * Consecutive cycles above the import threshold before an existing supply limit is lowered, and
+ * the minimum before a first one is learned. Known limit: fixed; one cycle would follow a single
+ * outlier of the grid meter.
+ */
+export const SUPPLY_LIMIT_IMPORT_CYCLES = 2;
+
+/** User settings of the supply limit, validated at adapter start. */
+export interface SupplyLimitOptions {
+	/** Grid import in watts above which the house counts as drawing from the grid; an import of exactly this value does not count */
+	importThreshold: number;
+	/** Minutes the grid import has to persist before a first limit is learned */
+	importMinutes: number;
+	/** Watts per minute the limit rises while no grid import is seen */
+	relaxRate: number;
+}
+
+/** Supply limit carried between ChargeManager cycles. */
+export interface SupplyLimitState {
+	/** Highest total house draw in watts the installation delivered without the grid; `null` without a limit */
+	limit: number | null;
+	/** Consecutive cycles with grid import above the threshold while the ChargeManager wallboxes drew power */
+	importCycles: number;
+}
+
+/** Measurements and settings for one {@link updateSupplyLimit} step. */
+export interface SupplyLimitInput extends SupplyLimitOptions {
+	/** Grid power in watts, import positive; `null` or anything but a finite number counts as no import */
+	gridImport: unknown;
+	/** Current household consumption in watts */
+	houseConsumption: number;
+	/** Summed consumption of the wallboxes run by the ChargeManager in watts */
+	chargerPower: number;
+	/** Whether the wallbox consumption is already part of the household consumption */
+	subtractChargerPower: boolean;
+	/** Grid reserve power in watts */
+	reservePower: number;
+	/** Most power the ChargeManager wallboxes can draw together in watts, see {@link supplyLimitReleasePower} */
+	maximumFleetPower: number;
+	/** Control cycle time in milliseconds */
+	cycleTimeMs: number;
+}
+
+/** Result of one {@link updateSupplyLimit} step. */
+export interface SupplyLimitUpdate {
+	/** State for the next cycle */
+	state: SupplyLimitState;
+	/** `created` when a limit appears, `released` when it is dropped, otherwise `null` */
+	event: "created" | "released" | null;
+}
+
+/**
+ * Learns how much power the installation delivers without the grid and relaxes that limit again.
+ *
+ * The ChargeManager surplus (PV − house + battery bonus) can exceed what the installation delivers:
+ * a hybrid inverter caps PV and battery together (a GoodWe GW10KN-ET at about 9 kW AC), the battery
+ * has a discharge limit, or it is empty. The difference then comes from the grid. When the import
+ * stays above `importThreshold` while the ChargeManager wallboxes draw power, for `importMinutes`
+ * before a first limit and {@link SUPPLY_LIMIT_IMPORT_CYCLES} cycles for a lower one, the total house
+ * draw minus the import is taken as the limit. The minutes keep a hybrid inverter that needs a while
+ * to follow a car start from teaching a limit the installation could carry. Without import the limit
+ * rises by `relaxRate` per minute, and it is dropped once it no longer caps `maximumFleetPower`.
+ *
+ * @param previous State from the previous cycle
+ * @param input Measurements and settings of this cycle
+ * @returns The state for the next cycle and whether a limit appeared or was dropped
+ */
+export function updateSupplyLimit(previous: SupplyLimitState, input: SupplyLimitInput): SupplyLimitUpdate {
+	const gridImport = typeof input.gridImport === "number" && Number.isFinite(input.gridImport) ? input.gridImport : null;
+	const measured = Number.isFinite(input.houseConsumption) && Number.isFinite(input.chargerPower);
+	const totalDraw = input.subtractChargerPower ? input.houseConsumption : input.houseConsumption + input.chargerPower;
+	const importing = measured && gridImport !== null && gridImport > input.importThreshold && input.chargerPower > 0;
+	const previousCycles = Number.isFinite(previous.importCycles) ? Math.max(0, Math.trunc(previous.importCycles)) : 0;
+	const importCycles = importing ? previousCycles + 1 : 0;
+	const cycleTimeMs = Number.isFinite(input.cycleTimeMs) && input.cycleTimeMs > 0 ? input.cycleTimeMs : 0;
+	const neededCycles =
+		previous.limit === null && cycleTimeMs > 0
+			? Math.max(SUPPLY_LIMIT_IMPORT_CYCLES, Math.ceil((input.importMinutes * 60000) / cycleTimeMs))
+			: SUPPLY_LIMIT_IMPORT_CYCLES;
+
+	if (importing && importCycles >= neededCycles) {
+		return { state: { limit: totalDraw - gridImport, importCycles: 0 }, event: previous.limit === null ? "created" : null };
+	}
+	if (previous.limit === null || importCycles > 0) {
+		// no limit yet, or the import has not lasted long enough: neither learn nor relax
+		return { state: { limit: previous.limit, importCycles }, event: null };
+	}
+
+	const limit = previous.limit + (input.relaxRate * cycleTimeMs) / 60000;
+	const otherLoad = totalDraw - input.chargerPower;
+	if (measured && Number.isFinite(input.maximumFleetPower) && limit - otherLoad - input.reservePower >= input.maximumFleetPower) {
+		return { state: { limit: null, importCycles: 0 }, event: "released" };
+	}
+	return { state: { limit, importCycles: 0 }, event: null };
+}
+
+/**
+ * Most power the ChargeManager wallboxes can draw together, for releasing the supply limit: their
+ * maximum currents on three phases, capped by the installation current budget. A limit above this
+ * no longer caps anything.
+ *
+ * @param maximumCurrents Highest current of each ChargeManager wallbox in amps
+ * @param maxAmpTotal Installation current budget in amps; 0 or invalid means no budget
+ * @returns Power in watts
+ */
+export function supplyLimitReleasePower(maximumCurrents: number[], maxAmpTotal: number): number {
+	const fleetAmp = maximumCurrents.reduce((sum, ampere) => sum + (Number.isFinite(ampere) && ampere > 0 ? ampere : 0), 0);
+	const budgetAmp = Number.isFinite(maxAmpTotal) && maxAmpTotal > 0 ? maxAmpTotal : Number.POSITIVE_INFINITY;
+	return Math.min(fleetAmp, budgetAmp) * PHASE_VOLTAGE * 3;
 }
 
 /** One wallbox taking part in the shared surplus allocation. */
@@ -523,7 +680,12 @@ export function decideChargeManagerFleet(shared: FleetSurplusInput, participants
 
 	return participants.map(participant => {
 		// later wallboxes only see the surplus the earlier ones did not claim
-		const surplus: FleetSurplusInput = { ...shared, solarPower: shared.solarPower - claimedPower };
+		const surplus: FleetSurplusInput = {
+			...shared,
+			solarPower: shared.solarPower - claimedPower,
+			// the supply limit is shared the same way: later wallboxes only get what the earlier ones left
+			...(typeof shared.supplyLimit === "number" ? { supplyLimit: shared.supplyLimit - claimedPower } : {}),
+		};
 		const decision = decideChargeManager({
 			...surplus,
 			maximumChargeCurrent: participant.maximumChargeCurrent,
