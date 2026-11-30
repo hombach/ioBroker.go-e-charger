@@ -271,18 +271,34 @@
 					"newLine": true,
 					"hidden": "data.gridMode === 'gridMeter'"
 				},
+				"supplyLimitEnabled": {
+					"type": "checkbox",
+					"label": "LBL_supplyLimitEnabled",
+					"help": "LBL_supplyLimitEnabledHelp",
+					"default": false,
+					"xs": 12,
+					"sm": 12,
+					"md": 12,
+					"lg": 12,
+					"xl": 12,
+					"newLine": true,
+					"hidden": "data.gridMode === 'gridMeter'"
+				},
 				"stateGridPower": {
 					"type": "objectId",
 					"label": "LBL_stateGridPower",
 					"help": "LBL_stateGridPowerHelp",
 					"default": "",
+					"validator": "data.gridMode === 'gridMeter' || !data.supplyLimitEnabled || !!data.stateGridPower",
+					"validatorNoSaveOnError": true,
+					"validatorErrorText": "ERR_supplyLimitNoGridPower",
 					"xs": 12,
 					"sm": 12,
 					"md": 6,
 					"lg": 6,
 					"xl": 6,
 					"newLine": true,
-					"hidden": "data.gridMode !== 'gridMeter'"
+					"hidden": "data.gridMode !== 'gridMeter' && !data.supplyLimitEnabled"
 				},
 				"gridPowerNegate": {
 					"type": "checkbox",
@@ -295,7 +311,7 @@
 					"lg": 3,
 					"xl": 3,
 					"newLine": false,
-					"hidden": "data.gridMode !== 'gridMeter'"
+					"hidden": "data.gridMode !== 'gridMeter' && !data.supplyLimitEnabled"
 				},
 				"gridPowerAckOnly": {
 					"type": "checkbox",
@@ -308,7 +324,7 @@
 					"lg": 3,
 					"xl": 3,
 					"newLine": false,
-					"hidden": "data.gridMode !== 'gridMeter'"
+					"hidden": "data.gridMode !== 'gridMeter' && !data.supplyLimitEnabled"
 				},
 				"gridPowerMaxAgeSeconds": {
 					"type": "number",
@@ -325,7 +341,58 @@
 					"lg": 6,
 					"xl": 6,
 					"newLine": true,
-					"hidden": "data.gridMode !== 'gridMeter'"
+					"hidden": "data.gridMode !== 'gridMeter' && !data.supplyLimitEnabled"
+				},
+				"supplyLimitImportThreshold": {
+					"type": "number",
+					"label": "LBL_supplyLimitImportThreshold",
+					"help": "LBL_supplyLimitImportThresholdHelp",
+					"default": 150,
+					"min": 50,
+					"max": 2000,
+					"step": 10,
+					"unit": "W",
+					"xs": 12,
+					"sm": 6,
+					"md": 4,
+					"lg": 4,
+					"xl": 4,
+					"newLine": true,
+					"hidden": "data.gridMode === 'gridMeter' || !data.supplyLimitEnabled"
+				},
+				"supplyLimitImportMinutes": {
+					"type": "number",
+					"label": "LBL_supplyLimitImportMinutes",
+					"help": "LBL_supplyLimitImportMinutesHelp",
+					"default": 2,
+					"min": 0,
+					"max": 30,
+					"step": 1,
+					"unit": "min",
+					"xs": 12,
+					"sm": 6,
+					"md": 4,
+					"lg": 4,
+					"xl": 4,
+					"newLine": false,
+					"hidden": "data.gridMode === 'gridMeter' || !data.supplyLimitEnabled"
+				},
+				"supplyLimitRelaxRate": {
+					"type": "number",
+					"label": "LBL_supplyLimitRelaxRate",
+					"help": "LBL_supplyLimitRelaxRateHelp",
+					"default": 250,
+					"min": 10,
+					"max": 5000,
+					"step": 10,
+					"unit": "W/min",
+					"xs": 12,
+					"sm": 6,
+					"md": 4,
+					"lg": 4,
+					"xl": 4,
+					"newLine": false,
+					"hidden": "data.gridMode === 'gridMeter' || !data.supplyLimitEnabled"
 				},
 				"_headerHomeBattery": {
 					"type": "header",
