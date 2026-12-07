@@ -338,15 +338,16 @@ function decideIdleRelease(input) {
     return { withdraw: false, nextState: { idleDelay, latched: false } };
 }
 function decideChargeNowEnd(input) {
-    const fresh = { sawVehicle: false, idleDelay: 0 };
+    const fresh = { sawVehicle: false, sawCharging: false, idleDelay: 0 };
     if (isVehicleDisconnected(input.carState)) {
         return { end: input.state.sawVehicle ? "unplugged" : null, nextState: fresh };
     }
     if (input.carState !== 2 && input.carState !== 3 && input.carState !== 4) {
         return { end: null, nextState: { ...input.state, idleDelay: 0 } };
     }
-    if (!input.stopWhenCarIdle) {
-        return { end: null, nextState: { sawVehicle: true, idleDelay: 0 } };
+    const sawCharging = input.state.sawCharging || (Number.isFinite(input.chargePower) && input.chargePower >= exports.IDLE_CHARGE_POWER);
+    if (!input.stopWhenCarIdle || !sawCharging) {
+        return { end: null, nextState: { sawVehicle: true, sawCharging, idleDelay: 0 } };
     }
     const idle = decideIdleRelease({
         releaseActive: input.releaseActive,
@@ -359,7 +360,7 @@ function decideChargeNowEnd(input) {
     if (idle.withdraw) {
         return { end: "idle", nextState: fresh };
     }
-    return { end: null, nextState: { sawVehicle: true, idleDelay: idle.nextState.idleDelay } };
+    return { end: null, nextState: { sawVehicle: true, sawCharging, idleDelay: idle.nextState.idleDelay } };
 }
 function chargePowerFromStatusV1(nrg) {
     if (!Array.isArray(nrg) || nrg.length < 12) {

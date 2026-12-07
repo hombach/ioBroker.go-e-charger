@@ -192,7 +192,7 @@ After the adapter has started, use the writable states below. Replace instance `
 
 For surplus charging, set `ChargeManager` to `true`. ChargeNOW charges at the configured `ChargeCurrent` without considering the available surplus. The two modes are exclusive: switching one on switches the other off.
 
-ChargeNOW ends by itself and switches off when the vehicle is unplugged, or, with **withdraw release when the vehicle stops charging** enabled for the wallbox, when the vehicle draws no power for 5 minutes. Switching ChargeNOW on before plugging in is fine: it waits for the vehicle without waking the charger.
+ChargeNOW ends by itself and switches off when the vehicle is unplugged, or, with **withdraw release when the vehicle stops charging** enabled for the wallbox, when the vehicle draws no power for 5 minutes after it has charged in the session. A vehicle that has not started charging yet, e.g. while it warms up its battery, keeps ChargeNOW until it charges or is unplugged. Switching ChargeNOW on before plugging in is fine: it waits for the vehicle without waking the charger.
 
 #### One-phase and three-phase charging
 
@@ -286,6 +286,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
 
 - (HombachC) updated @iobroker/testing to 6.3.4
 - (HombachC) updated dependencies
+- (typhosj) ChargeNOW no longer switches itself off when a vehicle has not started charging within 5 minutes of being plugged in, e.g. while it warms up its battery. With "withdraw release when the vehicle stops charging", only a vehicle that has already charged in the session ends ChargeNOW by drawing no power
 
 ### 1.12.2 (2026-11-26)
 

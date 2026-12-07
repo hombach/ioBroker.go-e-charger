@@ -1963,7 +1963,8 @@ describe("ChargeManager safety helpers", () => {
 	});
 
 	describe("decideChargeNowEnd", () => {
-		const fresh = { sawVehicle: false, idleDelay: 0 };
+		const fresh = { sawVehicle: false, sawCharging: false, idleDelay: 0 };
+		const charged = { sawVehicle: true, sawCharging: true, idleDelay: 0 };
 		function input(overrides: Partial<ChargeNowEndInput> = {}): ChargeNowEndInput {
 			return { carState: 2, stopWhenCarIdle: true, releaseActive: true, chargePower: 7000, delayCycles: 3, state: fresh, ...overrides };
 		}
@@ -1974,7 +1975,7 @@ describe("ChargeManager safety helpers", () => {
 		});
 
 		it("ends the session when the vehicle is unplugged", () => {
-			const decision = decideChargeNowEnd(input({ carState: 1, state: { sawVehicle: true, idleDelay: 0 } }));
+			const decision = decideChargeNowEnd(input({ carState: 1, state: { ...fresh, sawVehicle: true } }));
 			assert.deepEqual(decision, { end: "unplugged", nextState: fresh });
 		});
 
@@ -1992,12 +1993,12 @@ describe("ChargeManager safety helpers", () => {
 		});
 
 		it("keeps a running session across an unknown car state", () => {
-			const decision = decideChargeNowEnd(input({ carState: 0, chargePower: 0, state: { sawVehicle: true, idleDelay: 2 } }));
-			assert.deepEqual(decision, { end: null, nextState: { sawVehicle: true, idleDelay: 0 } });
+			const decision = decideChargeNowEnd(input({ carState: 0, chargePower: 0, state: { ...charged, idleDelay: 2 } }));
+			assert.deepEqual(decision, { end: null, nextState: charged });
 		});
 
 		it("ends the session once the vehicle drew no power for the whole idle delay", () => {
-			let state = fresh;
+			let state = charged;
 			const ends: (string | null)[] = [];
 			for (let cycle = 0; cycle < 3; cycle++) {
 				const decision = decideChargeNowEnd(input({ carState: 4, chargePower: 0, state }));
@@ -2020,17 +2021,62 @@ describe("ChargeManager safety helpers", () => {
 				assert.equal(decision.end, null);
 				state = decision.nextState;
 			}
-			assert.deepEqual(state, { sawVehicle: true, idleDelay: 0 });
+			assert.deepEqual(state, charged);
 		});
 
 		it("never ends an idle session without stopWhenCarIdle", () => {
-			const decision = decideChargeNowEnd(input({ carState: 4, chargePower: 0, stopWhenCarIdle: false, state: { sawVehicle: true, idleDelay: 2 } }));
-			assert.deepEqual(decision, { end: null, nextState: { sawVehicle: true, idleDelay: 0 } });
+			const decision = decideChargeNowEnd(input({ carState: 4, chargePower: 0, stopWhenCarIdle: false, state: { ...charged, idleDelay: 2 } }));
+			assert.deepEqual(decision, { end: null, nextState: charged });
 		});
 
 		it("never counts a missing power reading as idle", () => {
-			const decision = decideChargeNowEnd(input({ carState: 4, chargePower: Number.NaN, state: { sawVehicle: true, idleDelay: 2 } }));
+			const decision = decideChargeNowEnd(input({ carState: 4, chargePower: Number.NaN, state: { ...charged, idleDelay: 2 } }));
 			assert.equal(decision.end, null);
+		});
+
+		it("waits for a vehicle that has not started charging yet", () => {
+			// 2026-12-07: the vehicle drew 0 W for 5 minutes after plug-in (battery warm-up) and ChargeNOW
+			// ended at 12:25:34; switched on again, the vehicle charged at 9.85 kW from 12:30:05
+			let state = fresh;
+			for (let cycle = 0; cycle < 30; cycle++) {
+				const decision = decideChargeNowEnd(input({ carState: cycle % 2 ? 3 : 2, chargePower: 0, state }));
+				assert.equal(decision.end, null, `cycle ${cycle}`);
+				state = decision.nextState;
+			}
+			assert.deepEqual(state, { sawVehicle: true, sawCharging: false, idleDelay: 0 });
+		});
+
+		it("starts the idle delay only after the vehicle charged", () => {
+			let state = decideChargeNowEnd(input({ carState: 2, chargePower: 9850, state: { ...fresh, sawVehicle: true } })).nextState;
+			assert.deepEqual(state, charged);
+			const ends: (string | null)[] = [];
+			for (let cycle = 0; cycle < 3; cycle++) {
+				const decision = decideChargeNowEnd(input({ carState: 4, chargePower: 0, state }));
+				ends.push(decision.end);
+				state = decision.nextState;
+			}
+			assert.deepEqual(ends, [null, null, "idle"]);
+		});
+
+		it("counts charging from the idle threshold on, not below it", () => {
+			const below = decideChargeNowEnd(input({ chargePower: IDLE_CHARGE_POWER - 1 })).nextState.sawCharging;
+			const at = decideChargeNowEnd(input({ chargePower: IDLE_CHARGE_POWER })).nextState.sawCharging;
+			assert.deepEqual([below, at], [false, true]);
+		});
+
+		it("never counts a missing, negative or infinite power reading as charging", () => {
+			// the charger reports -320 W for a moment at charge start; a failed read gives NaN
+			for (const chargePower of [Number.NaN, -320, Number.POSITIVE_INFINITY]) {
+				assert.equal(decideChargeNowEnd(input({ chargePower })).nextState.sawCharging, false, `power ${chargePower}`);
+			}
+		});
+
+		it("does not count power in an unknown car state as charging", () => {
+			assert.equal(decideChargeNowEnd(input({ carState: 0, chargePower: 7000 })).nextState.sawCharging, false);
+		});
+
+		it("forgets the charging after an unplug", () => {
+			assert.deepEqual(decideChargeNowEnd(input({ carState: 1, state: charged })).nextState, fresh);
 		});
 	});
 
