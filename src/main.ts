@@ -289,6 +289,7 @@ class go_e_charger extends utils.Adapter {
 				IdleReleaseDelay: 0,
 				IdleReleaseLatched: false,
 				ChargeNowSawVehicle: false,
+				ChargeNowSawCharging: false,
 				ChargeNowIdleDelay: 0,
 				ReleasedByAdapter: false,
 				ChargeManagerRunning: false,
@@ -1225,6 +1226,7 @@ class go_e_charger extends utils.Adapter {
 	 */
 	private resetChargeNowSession(iWB: number): void {
 		this.wallboxInfoList[iWB].ChargeNowSawVehicle = false;
+		this.wallboxInfoList[iWB].ChargeNowSawCharging = false;
 		this.wallboxInfoList[iWB].ChargeNowIdleDelay = 0;
 	}
 
@@ -1263,9 +1265,10 @@ class go_e_charger extends utils.Adapter {
 			releaseActive: info.Reported.alw === 1,
 			chargePower: info.ChargePower,
 			delayCycles: Math.ceil(IDLE_RELEASE_DELAY_MS / this.config.cycleTime),
-			state: { sawVehicle: info.ChargeNowSawVehicle, idleDelay: info.ChargeNowIdleDelay },
+			state: { sawVehicle: info.ChargeNowSawVehicle, sawCharging: info.ChargeNowSawCharging, idleDelay: info.ChargeNowIdleDelay },
 		});
 		info.ChargeNowSawVehicle = decision.nextState.sawVehicle;
+		info.ChargeNowSawCharging = decision.nextState.sawCharging;
 		info.ChargeNowIdleDelay = decision.nextState.idleDelay;
 		if (decision.end === null) {
 			return;

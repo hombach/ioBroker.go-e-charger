@@ -763,6 +763,8 @@ export function decideIdleRelease(input: IdleReleaseInput): { withdraw: boolean;
 export interface ChargeNowSessionState {
 	/** Whether a vehicle was connected at any point of the running session */
 	sawVehicle: boolean;
+	/** Whether the connected vehicle drew power at any point of the running session */
+	sawCharging: boolean;
 	/** Consecutive cycles the connected vehicle drew no power */
 	idleDelay: number;
 }
@@ -792,13 +794,17 @@ export interface ChargeNowEndInput {
  * that drew no power for the whole idle delay, which is what a full battery looks like from the
  * charger. The delay rides out the car state 4 a one-/three-phase switch reports for a moment.
  * "No vehicle" only counts as unplugged once a vehicle was seen in the session, since switching
- * ChargeNOW on and plugging in a moment later is the normal order of operations.
+ * ChargeNOW on and plugging in a moment later is the normal order of operations. Likewise "no
+ * power" only counts as idle once the vehicle drew power in the session: on 2026-12-07 a vehicle
+ * drew nothing for five minutes after plug-in, the session ended, and the vehicle only charged
+ * after ChargeNOW was switched on again. A vehicle that is already full on plug-in keeps its
+ * session until it is unplugged; it draws nothing, so the held release costs nothing.
  *
  * @param input Measurements, configuration and previous state
  * @returns Why the session ends now (`null` = it goes on), and the state for the next cycle
  */
 export function decideChargeNowEnd(input: ChargeNowEndInput): { end: "unplugged" | "idle" | null; nextState: ChargeNowSessionState } {
-	const fresh = { sawVehicle: false, idleDelay: 0 };
+	const fresh = { sawVehicle: false, sawCharging: false, idleDelay: 0 };
 	if (isVehicleDisconnected(input.carState)) {
 		return { end: input.state.sawVehicle ? "unplugged" : null, nextState: fresh };
 	}
@@ -806,8 +812,10 @@ export function decideChargeNowEnd(input: ChargeNowEndInput): { end: "unplugged"
 		// unknown car state, e.g. after a failed read - neither a vehicle nor an unplug
 		return { end: null, nextState: { ...input.state, idleDelay: 0 } };
 	}
-	if (!input.stopWhenCarIdle) {
-		return { end: null, nextState: { sawVehicle: true, idleDelay: 0 } };
+	// an infinite reading is a broken one, not charging
+	const sawCharging = input.state.sawCharging || (Number.isFinite(input.chargePower) && input.chargePower >= IDLE_CHARGE_POWER);
+	if (!input.stopWhenCarIdle || !sawCharging) {
+		return { end: null, nextState: { sawVehicle: true, sawCharging, idleDelay: 0 } };
 	}
 	const idle = decideIdleRelease({
 		releaseActive: input.releaseActive,
@@ -820,7 +828,7 @@ export function decideChargeNowEnd(input: ChargeNowEndInput): { end: "unplugged"
 	if (idle.withdraw) {
 		return { end: "idle", nextState: fresh };
 	}
-	return { end: null, nextState: { sawVehicle: true, idleDelay: idle.nextState.idleDelay } };
+	return { end: null, nextState: { sawVehicle: true, sawCharging, idleDelay: idle.nextState.idleDelay } };
 }
 
 /**
