@@ -366,6 +366,7 @@ class go_e_charger extends utils.Adapter {
 				// init settings values for each charger in wallboxInfoList
 				await this.projectUtils.checkAndSetValueBoolean(`Wallbox_${iWB}.Settings.ChargeNOW`, false, `ChargeNOW enabled`, "switch", true, true);
 				await this.projectUtils.checkAndSetValueBoolean(`Wallbox_${iWB}.Settings.ChargeManager`, false, `Charge Manager enabled`, "switch", true, true);
+				// the minimum is only the start value of a new state: the user's ChargeNOW current survives a restart
 				await this.projectUtils.checkAndSetValueNumber(
 					`Wallbox_${iWB}.Settings.ChargeCurrent`,
 					this.wallboxInfoList[iWB].MinAmp,
@@ -373,7 +374,7 @@ class go_e_charger extends utils.Adapter {
 					"A",
 					"level.current",
 					true,
-					false,
+					true,
 					true,
 					this.wallboxInfoList[iWB].MinAmp,
 					this.wallboxInfoList[iWB].MaxAmp,

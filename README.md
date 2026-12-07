@@ -286,6 +286,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
 
 - (HombachC) updated @iobroker/testing to 6.3.4
 - (HombachC) updated dependencies
+- (typhosj) an adapter restart no longer resets the ChargeNOW charging current (`Settings.ChargeCurrent`) to the minimum - a running ChargeNOW charge went on at 6 A after the restart until the current was set again
 
 ### 1.12.2 (2026-11-26)
 

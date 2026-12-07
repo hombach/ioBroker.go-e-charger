@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import axios, { AxiosError, type AxiosAdapter, type AxiosResponse } from "axios";
 import { attachHttpDebugLog, httpBodyLength, httpFailureLine, httpRequestLine, httpResponseLine, HTTP_DEBUG_BODY_LIMIT } from "./lib/httpDebugLog";
+import { ProjectUtils } from "./lib/projectUtils";
+import type * as utils from "@iobroker/adapter-core";
 import {
 	buildChargerCommands,
 	CAR_STATE_FINISHED,
@@ -3111,5 +3113,66 @@ describe("negatePowerValue (Negate for solar power and home power consumption)",
 		});
 		assert.equal(negated, calculateAvailableSurplusPower({ ...shared, solarPower: 6000, houseConsumption: 1500 }));
 		assert.equal(negated, 4400);
+	});
+});
+
+describe("Settings.ChargeCurrent across an adapter restart", () => {
+	// 2026-12-07: ChargeNOW charged at 16 A; the adapter restart wrote the start value (the 6 A
+	// minimum) into Settings.ChargeCurrent and the vehicle went on at 4 kW until it was set again
+	function fakeAdapter(stored: ioBroker.State | null | undefined): { adapter: utils.AdapterInstance; writes: unknown[] } {
+		const writes: unknown[] = [];
+		const adapter = {
+			setObjectNotExistsAsync: () => Promise.resolve(),
+			extendObject: () => Promise.resolve(),
+			getStateAsync: () => Promise.resolve(stored),
+			setState: (_id: string, state: unknown) => {
+				writes.push(state);
+				return Promise.resolve();
+			},
+		} as unknown as utils.AdapterInstance;
+		return { adapter, writes };
+	}
+	const state = (val: ioBroker.StateValue): ioBroker.State => ({ val, ack: true, ts: 0, lc: 0, from: "test" });
+	const create = (adapter: utils.AdapterInstance): Promise<void> =>
+		new ProjectUtils(adapter).checkAndSetValueNumber(
+			"Wallbox_0.Settings.ChargeCurrent",
+			6,
+			"charge current output",
+			"A",
+			"level.current",
+			true,
+			true,
+			true,
+			6,
+			16,
+			1,
+		);
+
+	it("keeps a stored charge current, including values outside the current range", async () => {
+		// the range is applied where ChargeNOW uses the value, so a stored 0 or 32 is clamped there
+		for (const val of [16, 6, 0, 32, null]) {
+			const { adapter, writes } = fakeAdapter(state(val));
+			await create(adapter);
+			assert.deepEqual(writes, [], `stored ${val}`);
+		}
+	});
+
+	it("writes the start value only when there is no stored state", async () => {
+		for (const stored of [null, undefined]) {
+			const { adapter, writes } = fakeAdapter(stored);
+			await create(adapter);
+			assert.deepEqual(writes, [{ val: 6, ack: true }], `stored ${stored}`);
+		}
+	});
+
+	it("main.ts never overwrites the stored value when it creates the state", () => {
+		const compact = readFileSync(join(__dirname, "main.ts"), "utf8").replace(/\s+/g, " ");
+		const calls = [...compact.matchAll(/checkAndSetValueNumber\( `Wallbox_\$\{iWB\}\.Settings\.ChargeCurrent`, ([^;]*?)\);/g)];
+		assert.equal(calls.length, 2, "the start and the refresh after the charger read");
+		for (const call of calls) {
+			const args = call[1].split(",").map(arg => arg.trim());
+			// value, description, unit, role, writeable, dontUpdate, ...
+			assert.equal(args[5], "true", `dontUpdate in: ${call[0]}`);
+		}
 	});
 });
