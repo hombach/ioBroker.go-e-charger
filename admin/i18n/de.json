@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "PV-Erzeugung und Hausverbrauch",
 	"LBL_gridModeGridMeter": "Netzzähler (Bezug/Einspeisung mit Vorzeichen)",
 	"LBL_stateGridPower": "Objekt-ID der Netzleistung [W] (Bezug positiv, Einspeisung negativ)",
-	"LBL_stateGridPowerHelp": "Vorzeichenbehaftete Leistung am Netzanschlusspunkt, z. B. Smart Meter, Shelly 3EM oder Wechselrichter-P_Grid. Sie enthält bereits die Wallbox-Leistung, die der ChargeManager automatisch wieder hinzurechnet.",
+	"LBL_stateGridPowerHelp": "Vorzeichenbehaftete Leistung am Netzanschlusspunkt, z. B. Smart Meter, Shelly 3EM oder Wechselrichter-P_Grid. Sie enthält bereits die Wallbox-Leistung. Im Netzzähler-Modus rechnet der ChargeManager die Wallbox-Leistung automatisch wieder hinzu; im Modus PV-Erzeugung und Hausverbrauch wird die Netzleistung für die optionale Versorgungsgrenze genutzt.",
 	"LBL_gridPowerMaxAgeSeconds": "Maximales Alter der Netzleistung [s] (0 = Prüfung aus)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Netzzähler-Modus: Das Überschussladen stoppt, wenn die Netzleistung innerhalb dieser Zeit nicht aktualisiert wurde. Versorgungsgrenze: Ein älterer Wert zählt als kein Netzbezug.",
 	"LBL_gridPowerNegate": "Netzleistung negieren",

@@ -288,7 +288,7 @@ function updateSupplyLimit(previous, input) {
         ? Math.max(exports.SUPPLY_LIMIT_IMPORT_CYCLES, Math.ceil((input.importMinutes * 60000) / cycleTimeMs))
         : exports.SUPPLY_LIMIT_IMPORT_CYCLES;
     if (importing && importCycles >= neededCycles) {
-        return { state: { limit: totalDraw - gridImport, importCycles: 0 }, event: previous.limit === null ? "created" : null };
+        return { state: { limit: Math.max(0, totalDraw - gridImport), importCycles: 0 }, event: previous.limit === null ? "created" : null };
     }
     if (previous.limit === null || importCycles > 0) {
         return { state: { limit: previous.limit, importCycles }, event: null };

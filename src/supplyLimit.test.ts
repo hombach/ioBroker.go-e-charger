@@ -152,6 +152,17 @@ describe("supply limit", () => {
 			assert.equal(sustained(none, excluded).state.limit, 2800 + 7100 - 300);
 		});
 
+		it("never learns a negative limit when the total draw is below the grid import", () => {
+			// the consumption value is below the grid import, e.g. a sensor mismatch
+			const mismatch = { ...charging, houseConsumption: 500, chargerPower: 2000, gridImport: 3000 };
+			assert.deepEqual(sustained(none, mismatch), { state: { limit: 0, importCycles: 0 }, event: "created" });
+			// the same with the wallboxes excluded from the consumption value: 200 + 1000 - 3000 < 0
+			const excluded = { ...mismatch, houseConsumption: 200, chargerPower: 1000, subtractChargerPower: false };
+			assert.equal(sustained(none, excluded).state.limit, 0);
+			// an existing limit is lowered to 0 as well, not below
+			assert.equal(repeat(2, { limit: 9600, importCycles: 0 }, mismatch).state.limit, 0);
+		});
+
 		it("holds the limit in a single import cycle instead of relaxing it", () => {
 			assert.deepEqual(updateSupplyLimit({ limit: 9600, importCycles: 0 }, charging).state, { limit: 9600, importCycles: 1 });
 		});

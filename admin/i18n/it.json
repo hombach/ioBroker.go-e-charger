@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "Produzione FV e consumo della casa",
 	"LBL_gridModeGridMeter": "Contatore di rete (prelievo/immissione con segno)",
 	"LBL_stateGridPower": "ID oggetto della potenza di rete [W] (prelievo positivo, immissione negativa)",
-	"LBL_stateGridPowerHelp": "Potenza con segno al punto di connessione alla rete, ad es. contatore intelligente, Shelly 3EM o P_Grid dell'inverter. Contiene già la potenza della wallbox, che ChargeManager riaggiunge automaticamente.",
+	"LBL_stateGridPowerHelp": "Potenza con segno al punto di connessione alla rete, ad es. contatore intelligente, Shelly 3EM o P_Grid dell'inverter. Contiene già la potenza della wallbox. In modalità contatore di rete, ChargeManager riaggiunge automaticamente la potenza della wallbox; nella modalità produzione FV e consumo domestico, la potenza di rete viene usata per il limite di fornitura opzionale.",
 	"LBL_gridPowerMaxAgeSeconds": "Età massima della potenza di rete [s] (0 disattiva il controllo)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Modalità contatore di rete: la ricarica con surplus si interrompe se la potenza di rete non è stata aggiornata entro questo tempo. Limite di fornitura: un valore più vecchio conta come nessun prelievo dalla rete.",
 	"LBL_gridPowerNegate": "Inverti la potenza di rete",

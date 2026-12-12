@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "光伏发电和家庭用电",
 	"LBL_gridModeGridMeter": "电网电表（带符号的购电/馈电）",
 	"LBL_stateGridPower": "电网功率对象 ID [W]（购电为正，馈电为负）",
-	"LBL_stateGridPowerHelp": "电网连接点的带符号功率，例如智能电表、Shelly 3EM 或逆变器 P_Grid。该值已包含充电桩功率，ChargeManager 会自动将其加回。",
+	"LBL_stateGridPowerHelp": "电网连接点的带符号功率，例如智能电表、Shelly 3EM 或逆变器 P_Grid。该值已包含充电桩功率。在电网电表模式下，ChargeManager 会自动将充电桩功率加回；在光伏发电和家庭用电模式下，电网功率用于可选的供电限制。",
 	"LBL_gridPowerMaxAgeSeconds": "电网功率最大时效 [s]（0 表示不检查）",
 	"LBL_gridPowerMaxAgeSecondsHelp": "电网电表模式：如果电网功率在此时间内未更新，盈余充电将停止。供电限制：较旧的值视为没有购电。",
 	"LBL_gridPowerNegate": "电网功率取反",

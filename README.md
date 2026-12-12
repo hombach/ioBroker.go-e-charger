@@ -135,7 +135,7 @@ With _PV generation and house consumption_ the calculated surplus can be more th
 
 Enable **Supply limit** and select the **grid power** [W] object (import positive, export negative; Negate, Ack-only and maximum age work as described for the grid meter input). The PV generation and home power consumption objects stay the surplus source; the grid power is only used for the limit.
 
-- While a ChargeManager wallbox charges and the grid import stays above the **import threshold** [W] (default 150) for the **import duration** [min] (default 2), ChargeManager takes the total house draw minus the import as the supply limit. The duration keeps an inverter that needs a while to follow a charging start from teaching a limit; an existing limit is lowered after two cycles.
+- While a ChargeManager wallbox charges and the grid import stays above the **import threshold** [W] (default 150) for the **import duration** [min] (default 2), ChargeManager takes the total house draw minus the import as the supply limit. The duration keeps an inverter that needs a while to follow a charging start from teaching a limit; an existing limit is lowered after two cycles. Such a lowering can also be triggered by short clouds or load peaks; afterwards the limit only rises step by step at the configured relax rate (default 250 W/min).
 - The surplus is then capped at the supply limit minus the rest of the house load and the grid reserve. Several wallboxes share the limit in list order, a one-ampere drop is followed at once, and the automatic phase switching and the total current budget work on the capped value - a limit below the three-phase minimum switches a charge down to one phase instead of stopping it.
 - Without grid import the limit rises by the **relax rate** [W/min] (default 250) and is dropped once it no longer caps the wallboxes (their maximum current on three phases, or the total current budget if that is lower). It is also dropped when no wallbox is run by ChargeManager any more, and it is not kept across adapter restarts.
 - A missing, non-numeric or too old grid value counts as no grid import: the limit relaxes, surplus charging goes on.
@@ -163,6 +163,8 @@ available power =
 
 target current = floor(available power / 230 V / active phases)
 ```
+
+With _PV generation and house consumption_, the optional supply limit can cap the calculated available power (see [Supply limit](#supply-limit)).
 
 Six settings on the ChargeManager configuration page tune this calculation:
 

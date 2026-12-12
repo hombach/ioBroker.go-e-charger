@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "PV-opwekking en huisverbruik",
 	"LBL_gridModeGridMeter": "Netmeter (afname/teruglevering met teken)",
 	"LBL_stateGridPower": "Object-ID van het netvermogen [W] (afname positief, teruglevering negatief)",
-	"LBL_stateGridPowerHelp": "Vermogen met teken op het netaansluitpunt, bijv. slimme meter, Shelly 3EM of P_Grid van de omvormer. Het bevat al het vermogen van de laadpaal, dat ChargeManager automatisch weer optelt.",
+	"LBL_stateGridPowerHelp": "Vermogen met teken op het netaansluitpunt, bijv. slimme meter, Shelly 3EM of P_Grid van de omvormer. Het bevat al het vermogen van de laadpaal. In de netmetermodus telt ChargeManager het vermogen van de laadpaal automatisch weer op; in de modus PV-opwekking en huisverbruik wordt het netvermogen gebruikt voor de optionele leveringsgrens.",
 	"LBL_gridPowerMaxAgeSeconds": "Maximale leeftijd van het netvermogen [s] (0 schakelt de controle uit)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Netmetermodus: laden met overschot stopt als het netvermogen binnen deze tijd niet is bijgewerkt. Leveringsgrens: een oudere waarde telt als geen netafname.",
 	"LBL_gridPowerNegate": "Netvermogen omkeren",

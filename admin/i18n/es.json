@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "Generación FV y consumo de la casa",
 	"LBL_gridModeGridMeter": "Contador de red (importación/exportación con signo)",
 	"LBL_stateGridPower": "ID de objeto de la potencia de red [W] (importación positiva, exportación negativa)",
-	"LBL_stateGridPowerHelp": "Potencia con signo en el punto de conexión a la red, p. ej. contador inteligente, Shelly 3EM o P_Grid del inversor. Ya incluye la potencia del cargador, que ChargeManager vuelve a sumar automáticamente.",
+	"LBL_stateGridPowerHelp": "Potencia con signo en el punto de conexión a la red, p. ej. contador inteligente, Shelly 3EM o P_Grid del inversor. Ya incluye la potencia del cargador. En el modo medidor de red, ChargeManager vuelve a sumar automáticamente la potencia del cargador; en el modo de generación FV y consumo de la casa, la potencia de red se usa para el límite de suministro opcional.",
 	"LBL_gridPowerMaxAgeSeconds": "Antigüedad máxima de la potencia de red [s] (0 desactiva la comprobación)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Modo medidor de red: la carga con excedente se detiene si la potencia de red no se ha actualizado en este tiempo. Límite de suministro: un valor más antiguo cuenta como sin importación de red.",
 	"LBL_gridPowerNegate": "Invertir la potencia de red",

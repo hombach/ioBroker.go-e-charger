@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "Production PV et consommation de la maison",
 	"LBL_gridModeGridMeter": "Compteur réseau (soutirage/injection signé)",
 	"LBL_stateGridPower": "ID d'objet de la puissance réseau [W] (soutirage positif, injection négative)",
-	"LBL_stateGridPowerHelp": "Puissance signée au point de raccordement au réseau, p. ex. compteur intelligent, Shelly 3EM ou P_Grid de l'onduleur. Elle contient déjà la puissance de la borne, que ChargeManager rajoute automatiquement.",
+	"LBL_stateGridPowerHelp": "Puissance signée au point de raccordement au réseau, p. ex. compteur intelligent, Shelly 3EM ou P_Grid de l'onduleur. Elle contient déjà la puissance de la borne. En mode compteur réseau, ChargeManager rajoute automatiquement la puissance de la borne ; dans le mode production PV et consommation de la maison, la puissance réseau sert à la limite d'alimentation optionnelle.",
 	"LBL_gridPowerMaxAgeSeconds": "Âge maximal de la puissance réseau [s] (0 désactive le contrôle)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Mode compteur réseau : la charge sur surplus s'arrête si la puissance réseau n'a pas été mise à jour pendant cette durée. Limite d'alimentation : une valeur plus ancienne compte comme absence de soutirage.",
 	"LBL_gridPowerNegate": "Inverser la puissance réseau",

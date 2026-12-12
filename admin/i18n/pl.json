@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "Produkcja PV i zużycie domu",
 	"LBL_gridModeGridMeter": "Licznik sieci (pobór/oddawanie ze znakiem)",
 	"LBL_stateGridPower": "ID obiektu mocy sieci [W] (pobór dodatni, oddawanie ujemne)",
-	"LBL_stateGridPowerHelp": "Moc ze znakiem w punkcie przyłączenia do sieci, np. licznik inteligentny, Shelly 3EM lub P_Grid falownika. Zawiera już moc wallboxa, którą ChargeManager automatycznie dodaje z powrotem.",
+	"LBL_stateGridPowerHelp": "Moc ze znakiem w punkcie przyłączenia do sieci, np. licznik inteligentny, Shelly 3EM lub P_Grid falownika. Zawiera już moc wallboxa. W trybie licznika sieciowego ChargeManager automatycznie dodaje moc wallboxa z powrotem; w trybie produkcji PV i zużycia domu moc sieci służy do opcjonalnego limitu zasilania.",
 	"LBL_gridPowerMaxAgeSeconds": "Maksymalny wiek mocy sieci [s] (0 wyłącza sprawdzanie)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Tryb licznika sieciowego: ładowanie z nadwyżki zatrzymuje się, jeśli moc sieci nie została zaktualizowana w tym czasie. Limit zasilania: starsza wartość liczy się jako brak poboru z sieci.",
 	"LBL_gridPowerNegate": "Odwróć znak mocy sieci",

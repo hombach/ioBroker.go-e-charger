@@ -596,7 +596,8 @@ export function updateSupplyLimit(previous: SupplyLimitState, input: SupplyLimit
 			: SUPPLY_LIMIT_IMPORT_CYCLES;
 
 	if (importing && importCycles >= neededCycles) {
-		return { state: { limit: totalDraw - gridImport, importCycles: 0 }, event: previous.limit === null ? "created" : null };
+		// a consumption value below the import (sensor mismatch) must not teach a negative limit
+		return { state: { limit: Math.max(0, totalDraw - gridImport), importCycles: 0 }, event: previous.limit === null ? "created" : null };
 	}
 	if (previous.limit === null || importCycles > 0) {
 		// no limit yet, or the import has not lasted long enough: neither learn nor relax

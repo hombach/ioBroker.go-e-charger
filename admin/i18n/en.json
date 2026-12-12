@@ -29,7 +29,7 @@
 	"LBL_gridModePvAndConsumption": "PV generation and house consumption",
 	"LBL_gridModeGridMeter": "Grid meter (signed import/export)",
 	"LBL_stateGridPower": "Object ID of the grid power [W] (import positive, export negative)",
-	"LBL_stateGridPowerHelp": "Signed power at the grid connection point, e.g. smart meter, Shelly 3EM or inverter P_Grid. It already contains the wallbox power, which ChargeManager adds back automatically.",
+	"LBL_stateGridPowerHelp": "Signed power at the grid connection point, e.g. smart meter, Shelly 3EM or inverter P_Grid. It already contains the wallbox power. In grid meter mode, ChargeManager adds the wallbox power back automatically; in the PV generation and house consumption mode, the grid power is used for the optional supply limit.",
 	"LBL_gridPowerMaxAgeSeconds": "Maximum grid power age [s] (0 disables the check)",
 	"LBL_gridPowerMaxAgeSecondsHelp": "Grid meter mode: surplus charging stops when the grid power has not been updated within this time. Supply limit: an older value counts as no grid import.",
 	"LBL_gridPowerNegate": "Negate grid power",
