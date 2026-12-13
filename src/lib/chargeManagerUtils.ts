@@ -1,3 +1,5 @@
+import { DIAGNOSTIC_V2_ONLY_KEYS, LIVE_DIAGNOSTIC_STATES } from "./datapoints";
+
 export const MIN_CHARGE_CURRENT = 6;
 export const MAX_CHARGE_CURRENT = 32;
 export const START_CHARGE_CURRENT = 10;
@@ -1725,6 +1727,8 @@ export const LIVE_WALLBOX_STATES: readonly string[] = [
 	"info.carStateString",
 	"info.unlockedByRFIDNo",
 	"info.unlockedByRFIDName",
+	// diagnostic datapoints (#922)
+	...LIVE_DIAGNOSTIC_STATES,
 ];
 
 /** Change of a wallbox's reachability that has to be published, see {@link connectionTransition}. */
@@ -2069,7 +2073,9 @@ export const API_V2_PROBE_KEYS: readonly string[] = ["fwv", "typ"];
  * the go-e CORE 60.4 has none of them; {@link normalizeStatusV2} derives `ast` and `cbl` from `acs` and
  * `cll`. The CORE silently ignores unknown keys (`filter=fwv,ast` answers `{"fwv":"60.4"}`). The cause
  * of an earlier HTTP 400 on a CORE 60.4 is unknown; the unfiltered retry is a safety net (#939). The
- * full filter is {@link API_V2_ONLY_FILTER_KEYS}.
+ * full filter is {@link API_V2_ONLY_FILTER_KEYS}. The diagnostic datapoints (#922) add the keys of
+ * {@link DIAGNOSTIC_V2_ONLY_KEYS} (only `err`, which the CORE 60.4 reports); other diagnostic keys stay out
+ * because that charger does not have them.
  */
 export const API_V2_ONLY_STATUS_KEYS: readonly string[] = [
 	"alw",
@@ -2093,6 +2099,8 @@ export const API_V2_ONLY_STATUS_KEYS: readonly string[] = [
 	"ama",
 	"cll",
 	"mca",
+	// diagnostic datapoints (#922): the error code
+	...DIAGNOSTIC_V2_ONLY_KEYS,
 ];
 
 /** RFID card keys of firmware 60.0+ (`c<i>n/e/i`), without the `cards` array that firmware 60.0 removed */
