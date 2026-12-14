@@ -195,6 +195,11 @@ export interface IWallboxInfo {
 	 */
 	ChargeNowSawVehicle: boolean;
 	/**
+	 * Whether the vehicle drew power at any point during the running ChargeNOW session. Only then
+	 * does "no power" mean the charge ended - before that the vehicle has not started charging yet.
+	 */
+	ChargeNowSawCharging: boolean;
+	/**
 	 * Consecutive cycles the connected vehicle drew no power during ChargeNOW (counted apart from
 	 * {@link IWallboxInfo.IdleReleaseDelay}, which is reset every cycle while ChargeNOW runs)
 	 */
