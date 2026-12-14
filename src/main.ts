@@ -25,6 +25,9 @@ import {
 	DEFAULT_MAXIMUM_BATTERY_BONUS,
 	DEFAULT_PHASE_TOGGLE_WAIT_MS,
 	DEFAULT_RESERVE_POWER,
+	DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES,
+	DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD,
+	DEFAULT_SUPPLY_LIMIT_RELAX_RATE,
 	describeApiHttpError,
 	describeHold,
 	dropUnchangedChargerCommands,
@@ -58,6 +61,7 @@ import {
 	PHASE_SWITCH_MODE_CHARGER_AUTO,
 	PHASE_SWITCH_UP_DELAY_MS,
 	phaseAutoOverrideNotice,
+	phaseFlagsFromV2,
 	phaseModeOf,
 	phaseModeToSend,
 	phasesInUse,
@@ -79,8 +83,11 @@ import {
 	seedChargeManagerState,
 	START_CHARGE_CURRENT,
 	statusV1FromV2,
+	SUPPLY_LIMIT_RANGES,
+	supplyLimitReleasePower,
 	surplusInputsFromGridMeter,
 	updateReleaseRejects,
+	updateSupplyLimit,
 	validateMaxAmpTotal,
 	waitsForAuthorization,
 	wallboxLabel,
@@ -96,9 +103,12 @@ import {
 	type GridMeterReading,
 	type GridMeterSample,
 	type RfidCardReading,
+	type SupplyLimitOptions,
+	type SupplyLimitState,
 	type TotalCurrentAllocation,
 	type TotalCurrentParticipant,
 } from "./lib/chargeManagerUtils";
+import { DIAGNOSTIC_V2_KEYS, DatapointWriter, diagnosticDatapoints, type StatusApi } from "./lib/datapoints";
 import { attachHttpDebugLog } from "./lib/httpDebugLog";
 import { ProjectUtils, type IWallboxInfo } from "./lib/projectUtils";
 
@@ -131,14 +141,23 @@ let chargeManagerGridMode: GridInputMode = "pvAndConsumption";
 let gridPowerStateId = "";
 let gridMeterOptions: GridMeterOptions = { negate: false, ackOnly: false };
 let gridPowerMaxAgeSeconds = 0;
+// supply limit from the grid import (PV/consumption mode only); null while it is off
+let supplyLimitOptions: SupplyLimitOptions | null = null;
+// learned supply limit of the installation, see updateSupplyLimit; lives in memory only
+let supplyLimitState: SupplyLimitState = { limit: null, importCycles: 0 };
 
 class go_e_charger extends utils.Adapter {
 	private projectUtils = new ProjectUtils(this);
+	/** writes the diagnostic datapoints (#922) and skips values that did not change */
+	private datapointWriter = new DatapointWriter({
+		extendObject: (id, object) => this.extendObject(id, object),
+		setState: (id, state) => this.setState(id, state),
+	});
 
 	wallboxInfoList: IWallboxInfo[] = [];
 	private stateMachineTimeout: ioBroker.Timeout | undefined;
 	private isUnloading = false;
-	/** Last accepted reading of the grid meter state (grid meter mode only) */
+	/** Last accepted reading of the grid power state (grid meter mode, or the supply limit) */
 	private gridMeterSample: GridMeterSample | null = null;
 	/** Reason of the last grid meter check in the ChargeManager cycle, so a change is logged only once */
 	private gridMeterReason: GridMeterReading["reason"] | null = null;
@@ -367,6 +386,7 @@ class go_e_charger extends utils.Adapter {
 				// init settings values for each charger in wallboxInfoList
 				await this.projectUtils.checkAndSetValueBoolean(`Wallbox_${iWB}.Settings.ChargeNOW`, false, `ChargeNOW enabled`, "switch", true, true);
 				await this.projectUtils.checkAndSetValueBoolean(`Wallbox_${iWB}.Settings.ChargeManager`, false, `Charge Manager enabled`, "switch", true, true);
+				// the minimum is only the start value of a new state: the user's ChargeNOW current survives a restart
 				await this.projectUtils.checkAndSetValueNumber(
 					`Wallbox_${iWB}.Settings.ChargeCurrent`,
 					this.wallboxInfoList[iWB].MinAmp,
@@ -374,7 +394,7 @@ class go_e_charger extends utils.Adapter {
 					"A",
 					"level.current",
 					true,
-					false,
+					true,
 					true,
 					this.wallboxInfoList[iWB].MinAmp,
 					this.wallboxInfoList[iWB].MaxAmp,
@@ -512,8 +532,9 @@ class go_e_charger extends utils.Adapter {
 	 */
 	private onStateChange(id: string, state: ioBroker.State | null | undefined): void {
 		try {
-			// the grid meter is a foreign state, so it is handled before the own (ack=false) settings
-			if (chargeManagerGridMode === "gridMeter" && id === gridPowerStateId) {
+			// the grid power is a foreign state, so it is handled before the own (ack=false) settings;
+			// the ID is only set while the grid meter mode or the supply limit uses it
+			if (gridPowerStateId && id === gridPowerStateId) {
 				this.updateGridMeterSample(state, "update");
 				return;
 			}
@@ -980,9 +1001,10 @@ class go_e_charger extends utils.Adapter {
 	} // END StateMachine
 
 	/**
-	 * Resolves the ChargeManager surplus input mode and, in the grid meter mode, subscribes to the
-	 * grid power state and reads its current value. Without a grid meter configuration nothing
-	 * changes: the PV generation and household consumption states are read as before.
+	 * Resolves the ChargeManager surplus input mode and subscribes to the grid power state where it
+	 * is used: as the surplus source in the grid meter mode, or for the supply limit in the PV/
+	 * consumption mode. Without either nothing changes: the PV generation and household consumption
+	 * states are read as before.
 	 *
 	 * @async
 	 */
@@ -994,27 +1016,70 @@ class go_e_charger extends utils.Adapter {
 			this.log.warn(`Grid meter mode selected, but no grid power object ID configured; using PV generation and house consumption`);
 		}
 		chargeManagerGridMode = resolution.mode;
+		supplyLimitOptions = null;
 		if (chargeManagerGridMode !== "gridMeter") {
 			this.log.debug(`ChargeManager surplus input: PV generation and house consumption`);
-			return;
+			if (!this.config.supplyLimitEnabled) {
+				return;
+			}
+			if (typeof this.config.stateGridPower !== "string" || !this.config.stateGridPower.trim()) {
+				this.log.warn(`Supply limit enabled, but no grid power object ID configured; the supply limit stays off`);
+				return;
+			}
+			const { importThreshold, importMinutes, relaxRate } = SUPPLY_LIMIT_RANGES;
+			supplyLimitOptions = {
+				importThreshold: this.validateBoundedIntConfig(
+					this.config.supplyLimitImportThreshold,
+					DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD,
+					importThreshold[0],
+					importThreshold[1],
+					"supplyLimitImportThreshold",
+				),
+				importMinutes: this.validateBoundedIntConfig(
+					this.config.supplyLimitImportMinutes,
+					DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES,
+					importMinutes[0],
+					importMinutes[1],
+					"supplyLimitImportMinutes",
+				),
+				relaxRate: this.validateBoundedIntConfig(
+					this.config.supplyLimitRelaxRate,
+					DEFAULT_SUPPLY_LIMIT_RELAX_RATE,
+					relaxRate[0],
+					relaxRate[1],
+					"supplyLimitRelaxRate",
+				),
+			};
 		}
 
 		gridPowerStateId = this.config.stateGridPower.trim();
 		gridMeterOptions = { negate: !!this.config.gridPowerNegate, ackOnly: !!this.config.gridPowerAckOnly };
 		gridPowerMaxAgeSeconds = this.validateBoundedIntConfig(this.config.gridPowerMaxAgeSeconds, 0, 0, 86400, "gridPowerMaxAgeSeconds");
-		this.log.info(
-			`ChargeManager surplus input: grid meter ${gridPowerStateId} (import positive, export negative${gridMeterOptions.negate ? ", negated" : ""}${gridMeterOptions.ackOnly ? ", ack-only" : ""}, max age ${gridPowerMaxAgeSeconds ? `${gridPowerMaxAgeSeconds} s` : "unchecked"})`,
-		);
-		if (this.config.stateHomeSolarPower || this.config.stateHomePowerConsumption) {
-			this.log.info(`Grid meter mode: the configured PV generation and house consumption objects are ignored`);
-		}
-		if (!this.config.subtractSelfConsumption) {
-			this.log.debug(`Grid meter mode: the wallbox power is always added back, the option "charger consumption included" is ignored`);
+		const gridPowerOptions = `import positive, export negative${gridMeterOptions.negate ? ", negated" : ""}${gridMeterOptions.ackOnly ? ", ack-only" : ""}, max age ${gridPowerMaxAgeSeconds ? `${gridPowerMaxAgeSeconds} s` : "unchecked"}`;
+		if (supplyLimitOptions) {
+			this.log.info(
+				`ChargeManager supply limit: grid power ${gridPowerStateId} (${gridPowerOptions}), import above ${supplyLimitOptions.importThreshold} W for ${supplyLimitOptions.importMinutes} min, relaxing by ${supplyLimitOptions.relaxRate} W/min`,
+			);
+		} else {
+			this.log.info(`ChargeManager surplus input: grid meter ${gridPowerStateId} (${gridPowerOptions})`);
+			if (this.config.stateHomeSolarPower || this.config.stateHomePowerConsumption) {
+				this.log.info(`Grid meter mode: the configured PV generation and house consumption objects are ignored`);
+			}
+			if (!this.config.subtractSelfConsumption) {
+				this.log.debug(`Grid meter mode: the wallbox power is always added back, the option "charger consumption included" is ignored`);
+			}
+			if (this.config.supplyLimitEnabled) {
+				this.log.info(`Grid meter mode: the supply limit is not used, a grid import already lowers the surplus`);
+			}
 		}
 
 		try {
 			if (!(await this.getForeignObjectAsync(gridPowerStateId))) {
-				this.log.warn(`Grid power object ${gridPowerStateId} does not exist - ChargeManager will not charge until it delivers values`);
+				this.log.warn(
+					supplyLimitOptions
+						? `Grid power object ${gridPowerStateId} does not exist - the supply limit stays inactive until it delivers values`
+						: `Grid power object ${gridPowerStateId} does not exist - ChargeManager will not charge until it delivers values`,
+				);
 			}
 			this.subscribeForeignStates(gridPowerStateId);
 			this.updateGridMeterSample(await this.getForeignStateAsync(gridPowerStateId), "initial");
@@ -1048,7 +1113,8 @@ class go_e_charger extends utils.Adapter {
 	/**
 	 * Returns the grid power for this ChargeManager cycle, or `null` when there is no usable reading
 	 * (none yet, rejected values only, or older than the configured maximum age). A change of the
-	 * availability is logged once.
+	 * availability is logged once. The grid meter mode stops surplus charging without a reading; the
+	 * supply limit counts it as no grid import.
 	 *
 	 * @returns Grid power in W (import positive, export negative), or `null`
 	 */
@@ -1060,10 +1126,11 @@ class go_e_charger extends utils.Adapter {
 					this.log.info(`Grid power from ${gridPowerStateId} is available again`);
 				}
 			} else {
+				const consequence = supplyLimitOptions ? "the supply limit counts it as no grid import" : "ChargeManager stops surplus charging";
 				this.log.warn(
 					reading.reason === "stale"
-						? `Grid power from ${gridPowerStateId} is older than ${gridPowerMaxAgeSeconds} s - ChargeManager stops surplus charging until it is updated`
-						: `No usable grid power from ${gridPowerStateId}${gridMeterOptions.ackOnly ? " (ack-only)" : ""} - ChargeManager stops surplus charging until it delivers a numeric value`,
+						? `Grid power from ${gridPowerStateId} is older than ${gridPowerMaxAgeSeconds} s - ${consequence} until it is updated`
+						: `No usable grid power from ${gridPowerStateId}${gridMeterOptions.ackOnly ? " (ack-only)" : ""} - ${consequence} until it delivers a numeric value`,
 				);
 			}
 			this.gridMeterReason = reading.reason;
@@ -1457,6 +1524,8 @@ class go_e_charger extends utils.Adapter {
 			const id = `Wallbox_${iWB}.${state}`;
 			if (await this.getObjectAsync(id)) {
 				await this.setState(id, { val: null, ack: true });
+				// the next reading is written even if it equals the last one before the outage
+				this.datapointWriter.forget(id);
 			}
 		}
 	}
@@ -1482,6 +1551,11 @@ class go_e_charger extends utils.Adapter {
 	 * @param status.ast - Access control state
 	 * @param status.ama - Absolute maximum charging current the charger accepts
 	 * @param status.cbl - Cable current limit (0 = no cable coding)
+	 * @param status.tma - Temperature sensors in °C (optional, not every charger reports it)
+	 * @param status.tmp - Temperature of the controller in °C (optional)
+	 * @param status.err - Error code of API V1 (optional)
+	 * @param status.wst - WiFi connection status (optional)
+	 * @param status.sse - Serial number (optional)
 	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
 	 */
 
@@ -1501,6 +1575,11 @@ class go_e_charger extends utils.Adapter {
 			ast?: string | number;
 			ama?: string | number;
 			cbl?: string | number;
+			tma?: unknown;
+			tmp?: string | number;
+			err?: string | number;
+			wst?: string | number;
+			sse?: string;
 
 			rca?: string;
 			rcr?: string;
@@ -1680,6 +1759,7 @@ class go_e_charger extends utils.Adapter {
 				await this.setUnlockedByRFID(Number(status.uby), basePath);
 			}
 		}
+		await this.publishDiagnostics(iWB, status, "v1", Number(status.pha));
 		this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data`);
 	}
 
@@ -1742,7 +1822,7 @@ class go_e_charger extends utils.Adapter {
 	async Read_ChargerAPIV2(iWB: number): Promise<void> {
 		await axiosInstance
 			.get(
-				`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${RFID_V2_FILTER_KEYS.join(",")}`,
+				`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${RFID_V2_FILTER_KEYS.join(",")},${DIAGNOSTIC_V2_KEYS.join(",")}`,
 				{
 					transformResponse: r => r,
 				},
@@ -1793,6 +1873,14 @@ class go_e_charger extends utils.Adapter {
 	 * @param status.ama - Absolute maximum charging current the charger accepts
 	 * @param status.cbl - Cable current limit (0 = no cable coding)
 	 * @param status.mca - Minimum charging current the charger accepts
+	 * @param status.pha - Phase flags: array of six booleans (L1-L3 after, L1-L3 before the contactor)
+	 * @param status.nrg - Voltages, currents, powers and power factors (V, A, W)
+	 * @param status.err - Error code (null = internal error)
+	 * @param status.tma - Temperature sensors in °C
+	 * @param status.cus - Cable unlock status
+	 * @param status.rssi - WiFi signal strength in dBm
+	 * @param status.wst - WiFi connection status
+	 * @param status.sse - Serial number
 	 * @param status.cards - RFID cards array of `{ name, energy (Wh), cardId (bool) }` (firmware below 60)
 	 * @param iWB - Index of the charger in the configuration list.
 	 */
@@ -1809,6 +1897,14 @@ class go_e_charger extends utils.Adapter {
 			ama?: number;
 			cbl?: number;
 			mca?: number;
+			pha?: unknown;
+			nrg?: unknown;
+			err?: number | null;
+			tma?: unknown;
+			cus?: number;
+			rssi?: number;
+			wst?: number;
+			sse?: string;
 			cards?: unknown;
 			// firmware 60.0+: c<i>n (name), c<i>e (energy in Wh), c<i>i (card learned) for i = 0-9
 			[rfidKey: `c${number}${"n" | "e" | "i"}`]: unknown;
@@ -1871,7 +1967,39 @@ class go_e_charger extends utils.Adapter {
 		this.wallboxInfoList[iWB].Transaction = status.trx === undefined || status.trx === null ? status.trx : Number(status.trx);
 		this.wallboxInfoList[iWB].ModelStatus = typeof status.modelStatus === "number" ? status.modelStatus : Number.NaN;
 		this.logAuthorizationWait(iWB);
+		await this.publishDiagnostics(iWB, status, "v2", phaseFlagsFromV2(status.pha));
 		this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data with API V2`);
+	}
+
+	/**
+	 * Publishes the diagnostic datapoints (#922) of a status read: temperatures, error code, modelStatus,
+	 * per-phase values, cable coding and lock, WiFi and serial number. Only keys the charger delivers
+	 * produce states; a missing key is no error. Which read publishes what:
+	 * - the per-phase values of `nrg` come from the read that delivers it unconverted - API V1 for chargers
+	 *   with API V1, API V2 for chargers without (their API V1 status is built from API V2 and rounded);
+	 * - the API V2 error code wins over the API V1 one once the charger answers on API V2, because the
+	 *   codes of the two APIs mean different things.
+	 *
+	 * Never throws: a problem here must not turn a good status read into a failed one.
+	 *
+	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
+	 * @param status - The raw status object of the read
+	 * @param api - API the status object comes from
+	 * @param phaseFlags - API V1 phase bit field of the status, NaN when unknown
+	 */
+	private async publishDiagnostics(iWB: number, status: object, api: StatusApi, phaseFlags: number): Promise<void> {
+		const info = this.wallboxInfoList[iWB];
+		try {
+			const datapoints = diagnosticDatapoints(status as Record<string, unknown>, {
+				api,
+				phaseFlags,
+				phaseDetails: api === (info.ApiMode === "v2" ? "v2" : "v1"),
+				includeError: api === "v2" || !info.HardwareMin3,
+			});
+			await this.datapointWriter.write(`Wallbox_${iWB}`, datapoints);
+		} catch (error) {
+			this.log.debug(`Charger ${this.wallboxLabel(iWB)}: diagnostic datapoints not written: ${String(error)}`);
+		}
 	}
 
 	/**
@@ -2242,6 +2370,11 @@ class go_e_charger extends utils.Adapter {
 			iWB => this.wallboxInfoList[iWB].ChargeManager && !this.wallboxInfoList[iWB].ChargeNOW && this.wallboxInfoList[iWB].Online !== false,
 		);
 		if (!candidates.length) {
+			// a limit learned for an earlier charge would only throttle the next start
+			if (supplyLimitState.limit !== null) {
+				this.log.info(`ChargeManager: supply limit released`);
+			}
+			supplyLimitState = { limit: null, importCycles: 0 };
 			return plans;
 		}
 
@@ -2336,6 +2469,34 @@ class go_e_charger extends utils.Adapter {
 			this.log.debug(`Got external state of battery SoC: ${batterySoc}%`);
 		}
 
+		// the installation may deliver less than the calculated surplus (inverter ceiling, battery
+		// discharge limit, empty battery); the grid import shows it, see updateSupplyLimit. Only in the
+		// PV/consumption mode: in the grid meter mode an import already lowers the surplus.
+		if (supplyLimitOptions) {
+			const gridImport = this.readGridMeter();
+			const update = updateSupplyLimit(supplyLimitState, {
+				...supplyLimitOptions,
+				gridImport,
+				houseConsumption,
+				chargerPower: fleetChargePower,
+				subtractChargerPower: this.config.subtractSelfConsumption,
+				reservePower: chargeManagerReservePower,
+				maximumFleetPower: supplyLimitReleasePower(
+					served.map(iWB => this.wallboxInfoList[iWB].MaxAmp),
+					maxAmpTotal,
+				),
+				cycleTimeMs: this.config.cycleTime,
+			});
+			supplyLimitState = update.state;
+			if (update.event === "created") {
+				this.log.info(
+					`ChargeManager: grid import of ${Math.round(gridImport ?? 0)} W while charging - limiting the supply to ${Math.round(update.state.limit ?? 0)} W`,
+				);
+			} else if (update.event === "released") {
+				this.log.info(`ChargeManager: supply limit released`);
+			}
+		}
+
 		const now = Date.now();
 		const decisions = decideChargeManagerFleet(
 			{
@@ -2348,6 +2509,7 @@ class go_e_charger extends utils.Adapter {
 				batteryMode: chargeManagerBatteryMode,
 				reservePower: chargeManagerReservePower,
 				maximumBatteryBonus: chargeManagerMaxBatteryBonus,
+				supplyLimit: supplyLimitState.limit,
 			},
 			participants,
 		);
@@ -2358,8 +2520,10 @@ class go_e_charger extends utils.Adapter {
 			// surplus-sharing control loop: one concise line per served charger, in priority order
 			const decision = decisions[index];
 			const carState = this.wallboxInfoList[iWB].CarState;
+			const limitNote =
+				supplyLimitState.limit === null ? "" : `, limit ${Math.round(supplyLimitState.limit)} W${decision.supplyLimited ? ", active" : ""}`;
 			this.log.debug(
-				`ChargeManager charger ${this.wallboxLabel(iWB)}: surplus ${Math.round(decision.availablePower)} W → optimal ${decision.optimalCurrent ?? 0} A, ramp ${decision.nextState.currentAmp} A, action=${decision.action} (${decision.reason}), car=${carState}`,
+				`ChargeManager charger ${this.wallboxLabel(iWB)}: surplus ${Math.round(decision.availablePower)} W → optimal ${decision.optimalCurrent ?? 0} A, ramp ${decision.nextState.currentAmp} A, action=${decision.action} (${decision.reason}), car=${carState}${limitNote}`,
 			);
 
 			// automatic one-/three-phase switching (opt-in, gen3+ only). The decision uses the phase

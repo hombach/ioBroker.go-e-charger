@@ -47,6 +47,7 @@ For more information about the go-e Charger hardware, visit the manufacturer's w
 
 - switching between 1-phase and 3-phase charging (hardware generation 3 and newer)
 - energy statistics per RFID card (card name, ID, and charged energy)
+- diagnostic datapoints per charger: temperatures, error code and text, the charger's own charging reason (`modelStatus`), current, power and power factor per phase, cable coding and lock, WiFi and serial number – see [Diagnostic datapoints](#diagnostic-datapoints)
 - read-only mode per wallbox – monitor a charger purely, without sending **any** control commands to it (no charge release, no charging current, no phase switching), e.g. when charging is controlled elsewhere or access is managed via RFID tags
 
 Tested with firmware V033, V040.0, V041.0, V054.7, V054.11, V055.5, V055.7, V055.8, V56.1, V56.2, V56.8, V56.9, V56.11, V57.0, V57.1, V59.4, V60.0, V60.1, V60.2, V60.4, V60.5, V60.6 and with up to 3 chargers operated in parallel.
@@ -82,11 +83,11 @@ ChargeManager calculates the charging current from numeric ioBroker states suppl
 
 The ChargeManager configuration page is organized in three blocks that follow the flow of the calculation. Options sit directly next to the object they belong to, fields that do not apply to the current selection are hidden, and every value field shows its unit:
 
-| Block               | Settings                                                                                                                                                                                                                                                         |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Surplus input**   | **Surplus source**; for _PV generation and house consumption_: solar power and home power consumption objects, each with its Negate option, and _Charger consumption is included_; for _Grid meter_: grid power object with Negate, Ack-only and maximum age [s] |
-| **Home battery**    | **Home battery mode**; unless _Disabled_: SoC object, SoC hysteresis [%] and maximum SoC age [s]; in _Battery priority_ also the maximum battery bonus [W]                                                                                                       |
-| **Surplus control** | Grid reserve power [W] and minimum ChargeManager current [A]                                                                                                                                                                                                     |
+| Block               | Settings                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Surplus input**   | **Surplus source**; for _PV generation and house consumption_: solar power and home power consumption objects, each with its Negate option, _Charger consumption is included_ and the optional **supply limit**; for _Grid meter_, or with the supply limit enabled: grid power object with Negate, Ack-only and maximum age [s]; with the supply limit also import threshold [W], import duration [min] and relax rate [W/min] |
+| **Home battery**    | **Home battery mode**; unless _Disabled_: SoC object, SoC hysteresis [%] and maximum SoC age [s]; in _Battery priority_ also the maximum battery bonus [W]                                                                                                                                                                                                                                                                      |
+| **Surplus control** | Grid reserve power [W] and minimum ChargeManager current [A]                                                                                                                                                                                                                                                                                                                                                                    |
 
 Select the **Surplus source** in the first block and configure the object IDs of the following states:
 
@@ -129,6 +130,19 @@ This is the same convention as the go-e API v2 (`pGrid < 0` = feeding the grid).
 
 The grid value always contains the power of the wallboxes, so ChargeManager always adds the measured wallbox power back (the option _Charger consumption is included_ is not used in this mode). A missing, non-numeric or too old grid value stops surplus charging, just like an invalid PV or consumption value. The adapter subscribes to the grid power state and uses its latest accepted value in every cycle.
 
+#### Supply limit
+
+With _PV generation and house consumption_ the calculated surplus can be more than the installation actually delivers: a hybrid inverter caps PV and battery together at its AC limit, the home battery has a discharge limit, or it is empty. The difference then comes from the grid, although the surplus looks sufficient. The optional **supply limit** (default off) detects this from the grid power and lowers the charging current.
+
+Enable **Supply limit** and select the **grid power** [W] object (import positive, export negative; Negate, Ack-only and maximum age work as described for the grid meter input). The PV generation and home power consumption objects stay the surplus source; the grid power is only used for the limit.
+
+- While a ChargeManager wallbox charges and the grid import stays above the **import threshold** [W] (default 150) for the **import duration** [min] (default 2), ChargeManager takes the total house draw minus the import as the supply limit. The duration keeps an inverter that needs a while to follow a charging start from teaching a limit; an existing limit is lowered after two cycles. Such a lowering can also be triggered by short clouds or load peaks; afterwards the limit only rises step by step at the configured relax rate (default 250 W/min).
+- The surplus is then capped at the supply limit minus the rest of the house load and the grid reserve. Several wallboxes share the limit in list order, a one-ampere drop is followed at once, and the automatic phase switching and the total current budget work on the capped value - a limit below the three-phase minimum switches a charge down to one phase instead of stopping it.
+- Without grid import the limit rises by the **relax rate** [W/min] (default 250) and is dropped once it no longer caps the wallboxes (their maximum current on three phases, or the total current budget if that is lower). It is also dropped when no wallbox is run by ChargeManager any more, and it is not kept across adapter restarts.
+- A missing, non-numeric or too old grid value counts as no grid import: the limit relaxes, surplus charging goes on.
+
+The supply limit is not used with the _Grid meter_ surplus source: there a grid import already lowers the surplus.
+
 #### Calculation
 
 ChargeManager uses the following calculation once per poll cycle:
@@ -150,6 +164,8 @@ available power =
 
 target current = floor(available power / 230 V / active phases)
 ```
+
+With _PV generation and house consumption_, the optional supply limit can cap the calculated available power (see [Supply limit](#supply-limit)).
 
 Six settings on the ChargeManager configuration page tune this calculation:
 
@@ -263,6 +279,28 @@ While the budget is active, the adapter also **follows the actually measured cha
 
 > This is a conservative per-phase-agnostic model: every ampere counts against one budget regardless of which phase it lands on. It never exceeds the fuse rating, but with loads spread across phases it may leave some capacity unused.
 
+## Diagnostic datapoints
+
+Besides the main states, the adapter publishes read-only diagnostic states for every charger below `Wallbox_X`. They come from the status reads the adapter makes anyway (the keys were added to the existing requests), so the charger is not polled more often. A state is only created when the charger delivers its value: gen 1/2 chargers have no API v2 (no `modelStatus`, cable lock state or WiFi signal), a go-e CORE / PRO has no API v1 (no controller temperature) and, with firmware 60.4, reports only the error code, `modelStatus` and the `nrg` values of these (no temperatures, WiFi, serial number or cable lock state), and firmware versions differ. A missing value is not an error and is not logged. Values are only written when they change, and while a charger is unreachable the live values are reset to `null`.
+
+| State                                         | Unit | go-e key               | Notes                                                                                                         |
+| --------------------------------------------- | ---- | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `info.temperature1`, `info.temperature2`, …   | °C   | `tma` (array)          | one state per temperature sensor, as many as the charger reports                                              |
+| `info.temperatureController`                  | °C   | `tmp` (API v1)         | temperature of the controller                                                                                 |
+| `info.errorCode`, `info.errorCodeString`      |      | `err`                  | 0 = no error; text for the codes of go-e (API v2 codes, API v1 codes on chargers that only answer on API v1)  |
+| `info.modelStatus`, `info.modelStatusString`  |      | `modelStatus` (API v2) | the charger's own reason why it charges or not, e.g. "Charging: PV surplus"; the number states list all texts |
+| `Power.CurrentL1` … `Power.CurrentL3`         | A    | `nrg`                  | measured current per phase (`Power.MeasuredMaxPhaseCurrent` is still the maximum of the three)                |
+| `Power.PowerL1` … `Power.PowerL3`             | W    | `nrg`                  | measured power per phase                                                                                      |
+| `Power.PowerFactorL1` … `Power.PowerFactorL3` | %    | `nrg`                  | only on chargers with API v1: go-e does not document the unit of the API v2 power factor                      |
+| `Power.VoltageN`                              | V    | `nrg`                  | voltage of the neutral conductor (the voltages of L1-L3 are `Power.VoltageL1` … `L3`)                         |
+| `info.cableCurrentLimit`                      | A    | `cbl`                  | current limit coded in the plugged cable, 0 = no cable (already included in `info.hardwareMaxChargeCurrent`)  |
+| `info.cableLockState`                         |      | `cus` (API v2)         | cable lock: unknown, unlocked, unlock failed, locked, lock failed, lock/unlock power-out                      |
+| `info.wifiState`                              |      | `wst`                  | WiFi connection status, e.g. 3 = connected                                                                    |
+| `info.wifiSignal`                             | dBm  | `rssi` (API v2)        | WiFi signal strength                                                                                          |
+| `info.serialNumber`                           |      | `sse`                  | serial number                                                                                                 |
+
+The per-phase values come from the same `nrg` array as `Power.Charge`. The error codes of API v1 and API v2 are different, so the code is always interpreted with the API the charger answers on; once a charger answers on API v2, its API v2 error code is used.
+
 ## Migrating from the go-e adapter
 
 Coming from the adapter [ioBroker.go-e](https://github.com/MK-2001/ioBroker.go-e)? The migration guide maps datapoints and settings, answers common questions (go-e app mode, HTTP API v1/v2, sign of the input values, running both adapters in parallel with read-only mode) and lists what is not supported yet:
@@ -284,8 +322,11 @@ If you enjoyed this project – or are just feeling generous – consider buying
 
 ### **WORK IN PROGRESS**
 
+- (HombachC) new read-only datapoints per charger from the existing status reads: temperatures (`info.temperature1…`), error code and text, `modelStatus` and text, current, power and power factor per phase, neutral voltage, cable current limit and cable lock state, WiFi state and signal strength and serial number; only for values the charger delivers (#922)
+- (typhosj) ChargeManager: optional supply limit for the PV generation and house consumption surplus source (off by default). It lowers the charging current while the house draws from the grid although the calculated surplus looks sufficient, e.g. at the AC limit of a hybrid inverter or the discharge limit of the home battery, and reads the grid power object of the grid meter input (#930)
 - (HombachC) updated @iobroker/testing to 6.3.4
 - (HombachC) updated dependencies
+- (typhosj) an adapter restart no longer resets the ChargeNOW charging current (`Settings.ChargeCurrent`) to the minimum - a running ChargeNOW charge went on at 6 A after the restart until the current was set again
 - (typhosj) ChargeNOW no longer switches itself off when a vehicle has not started charging within 5 minutes of being plugged in, e.g. while it warms up its battery. With "withdraw release when the vehicle stops charging", only a vehicle that has already charged in the session ends ChargeNOW by drawing no power
 
 ### 1.12.2 (2026-11-26)
