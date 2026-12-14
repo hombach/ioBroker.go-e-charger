@@ -39,6 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const utils = __importStar(require("@iobroker/adapter-core"));
 const axios_1 = __importDefault(require("axios"));
 const chargeManagerUtils_1 = require("./lib/chargeManagerUtils");
+const datapoints_1 = require("./lib/datapoints");
 const httpDebugLog_1 = require("./lib/httpDebugLog");
 const projectUtils_1 = require("./lib/projectUtils");
 const axiosInstance = axios_1.default.create({
@@ -65,6 +66,10 @@ let supplyLimitOptions = null;
 let supplyLimitState = { limit: null, importCycles: 0 };
 class go_e_charger extends utils.Adapter {
     projectUtils = new projectUtils_1.ProjectUtils(this);
+    datapointWriter = new datapoints_1.DatapointWriter({
+        extendObject: (id, object) => this.extendObject(id, object),
+        setState: (id, state) => this.setState(id, state),
+    });
     wallboxInfoList = [];
     stateMachineTimeout;
     isUnloading = false;
@@ -970,6 +975,7 @@ class go_e_charger extends utils.Adapter {
             const id = `Wallbox_${iWB}.${state}`;
             if (await this.getObjectAsync(id)) {
                 await this.setState(id, { val: null, ack: true });
+                this.datapointWriter.forget(id);
             }
         }
     }
@@ -1047,6 +1053,7 @@ class go_e_charger extends utils.Adapter {
                 await this.setUnlockedByRFID(Number(status.uby), basePath);
             }
         }
+        await this.publishDiagnostics(iWB, status, "v1", Number(status.pha));
         this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data`);
     }
     async setUnlockedByRFID(cardNo, basePath) {
@@ -1072,7 +1079,7 @@ class go_e_charger extends utils.Adapter {
     }
     async Read_ChargerAPIV2(iWB) {
         await axiosInstance
-            .get(`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${chargeManagerUtils_1.RFID_V2_FILTER_KEYS.join(",")}`, {
+            .get(`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${chargeManagerUtils_1.RFID_V2_FILTER_KEYS.join(",")},${datapoints_1.DIAGNOSTIC_V2_KEYS.join(",")}`, {
             transformResponse: r => r,
         })
             .then(async (response) => {
@@ -1142,7 +1149,23 @@ class go_e_charger extends utils.Adapter {
         this.wallboxInfoList[iWB].Transaction = status.trx === undefined || status.trx === null ? status.trx : Number(status.trx);
         this.wallboxInfoList[iWB].ModelStatus = typeof status.modelStatus === "number" ? status.modelStatus : Number.NaN;
         this.logAuthorizationWait(iWB);
+        await this.publishDiagnostics(iWB, status, "v2", (0, chargeManagerUtils_1.phaseFlagsFromV2)(status.pha));
         this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data with API V2`);
+    }
+    async publishDiagnostics(iWB, status, api, phaseFlags) {
+        const info = this.wallboxInfoList[iWB];
+        try {
+            const datapoints = (0, datapoints_1.diagnosticDatapoints)(status, {
+                api,
+                phaseFlags,
+                phaseDetails: api === (info.ApiMode === "v2" ? "v2" : "v1"),
+                includeError: api === "v2" || !info.HardwareMin3,
+            });
+            await this.datapointWriter.write(`Wallbox_${iWB}`, datapoints);
+        }
+        catch (error) {
+            this.log.debug(`Charger ${this.wallboxLabel(iWB)}: diagnostic datapoints not written: ${String(error)}`);
+        }
     }
     logAuthorizationWait(iWB) {
         const info = this.wallboxInfoList[iWB];
