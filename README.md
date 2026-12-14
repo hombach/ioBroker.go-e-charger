@@ -319,8 +319,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
 -->
-
-### **WORK IN PROGRESS**
+### 1.13.0 (2026-12-14)
 
 - (HombachC) new read-only datapoints per charger from the existing status reads: temperatures (`info.temperature1…`), error code and text, `modelStatus` and text, current, power and power factor per phase, neutral voltage, cable current limit and cable lock state, WiFi state and signal strength and serial number; only for values the charger delivers (#922)
 - (typhosj) ChargeManager: optional supply limit for the PV generation and house consumption surplus source (off by default). It lowers the charging current while the house draws from the grid although the calculated surplus looks sufficient, e.g. at the AC limit of a hybrid inverter or the discharge limit of the home battery, and reads the grid power object of the grid meter input (#930)
@@ -361,11 +360,6 @@ If you enjoyed this project – or are just feeling generous – consider buying
 - (HombachC) moved the Sentry notice near the top of README.md to satisfy the repository checker (#938)
 - (HombachC) updated iobroker/testing
 - (HombachC) updated dependencies
-
-### 1.10.2 (2026-11-01)
-
-- (HombachC) added a migration guide from the go-e adapter (ioBroker.go-e) in English and German
-- (HombachC) fixed the RFID card energy (statistics.RFID<n>.chargedEnergy) on gen 3+ chargers freezing at the value read at adapter start: it is now read from the API V2 card keys in Wh precision, with an API V1 fallback refreshed every cycle (#889)
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 
