@@ -61,6 +61,7 @@ import {
 	PHASE_SWITCH_MODE_CHARGER_AUTO,
 	PHASE_SWITCH_UP_DELAY_MS,
 	phaseAutoOverrideNotice,
+	phaseFlagsFromV2,
 	phaseModeOf,
 	phaseModeToSend,
 	phasesInUse,
@@ -107,6 +108,7 @@ import {
 	type TotalCurrentAllocation,
 	type TotalCurrentParticipant,
 } from "./lib/chargeManagerUtils";
+import { DIAGNOSTIC_V2_KEYS, DatapointWriter, diagnosticDatapoints, type StatusApi } from "./lib/datapoints";
 import { attachHttpDebugLog } from "./lib/httpDebugLog";
 import { ProjectUtils, type IWallboxInfo } from "./lib/projectUtils";
 
@@ -146,6 +148,11 @@ let supplyLimitState: SupplyLimitState = { limit: null, importCycles: 0 };
 
 class go_e_charger extends utils.Adapter {
 	private projectUtils = new ProjectUtils(this);
+	/** writes the diagnostic datapoints (#922) and skips values that did not change */
+	private datapointWriter = new DatapointWriter({
+		extendObject: (id, object) => this.extendObject(id, object),
+		setState: (id, state) => this.setState(id, state),
+	});
 
 	wallboxInfoList: IWallboxInfo[] = [];
 	private stateMachineTimeout: ioBroker.Timeout | undefined;
@@ -1514,6 +1521,8 @@ class go_e_charger extends utils.Adapter {
 			const id = `Wallbox_${iWB}.${state}`;
 			if (await this.getObjectAsync(id)) {
 				await this.setState(id, { val: null, ack: true });
+				// the next reading is written even if it equals the last one before the outage
+				this.datapointWriter.forget(id);
 			}
 		}
 	}
@@ -1539,6 +1548,11 @@ class go_e_charger extends utils.Adapter {
 	 * @param status.ast - Access control state
 	 * @param status.ama - Absolute maximum charging current the charger accepts
 	 * @param status.cbl - Cable current limit (0 = no cable coding)
+	 * @param status.tma - Temperature sensors in °C (optional, not every charger reports it)
+	 * @param status.tmp - Temperature of the controller in °C (optional)
+	 * @param status.err - Error code of API V1 (optional)
+	 * @param status.wst - WiFi connection status (optional)
+	 * @param status.sse - Serial number (optional)
 	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
 	 */
 
@@ -1558,6 +1572,11 @@ class go_e_charger extends utils.Adapter {
 			ast?: string | number;
 			ama?: string | number;
 			cbl?: string | number;
+			tma?: unknown;
+			tmp?: string | number;
+			err?: string | number;
+			wst?: string | number;
+			sse?: string;
 
 			rca?: string;
 			rcr?: string;
@@ -1737,6 +1756,7 @@ class go_e_charger extends utils.Adapter {
 				await this.setUnlockedByRFID(Number(status.uby), basePath);
 			}
 		}
+		await this.publishDiagnostics(iWB, status, "v1", Number(status.pha));
 		this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data`);
 	}
 
@@ -1799,7 +1819,7 @@ class go_e_charger extends utils.Adapter {
 	async Read_ChargerAPIV2(iWB: number): Promise<void> {
 		await axiosInstance
 			.get(
-				`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${RFID_V2_FILTER_KEYS.join(",")}`,
+				`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${RFID_V2_FILTER_KEYS.join(",")},${DIAGNOSTIC_V2_KEYS.join(",")}`,
 				{
 					transformResponse: r => r,
 				},
@@ -1850,6 +1870,14 @@ class go_e_charger extends utils.Adapter {
 	 * @param status.ama - Absolute maximum charging current the charger accepts
 	 * @param status.cbl - Cable current limit (0 = no cable coding)
 	 * @param status.mca - Minimum charging current the charger accepts
+	 * @param status.pha - Phase flags: array of six booleans (L1-L3 after, L1-L3 before the contactor)
+	 * @param status.nrg - Voltages, currents, powers and power factors (V, A, W)
+	 * @param status.err - Error code (null = internal error)
+	 * @param status.tma - Temperature sensors in °C
+	 * @param status.cus - Cable unlock status
+	 * @param status.rssi - WiFi signal strength in dBm
+	 * @param status.wst - WiFi connection status
+	 * @param status.sse - Serial number
 	 * @param status.cards - RFID cards array of `{ name, energy (Wh), cardId (bool) }` (firmware below 60)
 	 * @param iWB - Index of the charger in the configuration list.
 	 */
@@ -1866,6 +1894,14 @@ class go_e_charger extends utils.Adapter {
 			ama?: number;
 			cbl?: number;
 			mca?: number;
+			pha?: unknown;
+			nrg?: unknown;
+			err?: number | null;
+			tma?: unknown;
+			cus?: number;
+			rssi?: number;
+			wst?: number;
+			sse?: string;
 			cards?: unknown;
 			// firmware 60.0+: c<i>n (name), c<i>e (energy in Wh), c<i>i (card learned) for i = 0-9
 			[rfidKey: `c${number}${"n" | "e" | "i"}`]: unknown;
@@ -1928,7 +1964,39 @@ class go_e_charger extends utils.Adapter {
 		this.wallboxInfoList[iWB].Transaction = status.trx === undefined || status.trx === null ? status.trx : Number(status.trx);
 		this.wallboxInfoList[iWB].ModelStatus = typeof status.modelStatus === "number" ? status.modelStatus : Number.NaN;
 		this.logAuthorizationWait(iWB);
+		await this.publishDiagnostics(iWB, status, "v2", phaseFlagsFromV2(status.pha));
 		this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data with API V2`);
+	}
+
+	/**
+	 * Publishes the diagnostic datapoints (#922) of a status read: temperatures, error code, modelStatus,
+	 * per-phase values, cable coding and lock, WiFi and serial number. Only keys the charger delivers
+	 * produce states; a missing key is no error. Which read publishes what:
+	 * - the per-phase values of `nrg` come from the read that delivers it unconverted - API V1 for chargers
+	 *   with API V1, API V2 for chargers without (their API V1 status is built from API V2 and rounded);
+	 * - the API V2 error code wins over the API V1 one once the charger answers on API V2, because the
+	 *   codes of the two APIs mean different things.
+	 *
+	 * Never throws: a problem here must not turn a good status read into a failed one.
+	 *
+	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
+	 * @param status - The raw status object of the read
+	 * @param api - API the status object comes from
+	 * @param phaseFlags - API V1 phase bit field of the status, NaN when unknown
+	 */
+	private async publishDiagnostics(iWB: number, status: object, api: StatusApi, phaseFlags: number): Promise<void> {
+		const info = this.wallboxInfoList[iWB];
+		try {
+			const datapoints = diagnosticDatapoints(status as Record<string, unknown>, {
+				api,
+				phaseFlags,
+				phaseDetails: api === (info.ApiMode === "v2" ? "v2" : "v1"),
+				includeError: api === "v2" || !info.HardwareMin3,
+			});
+			await this.datapointWriter.write(`Wallbox_${iWB}`, datapoints);
+		} catch (error) {
+			this.log.debug(`Charger ${this.wallboxLabel(iWB)}: diagnostic datapoints not written: ${String(error)}`);
+		}
 	}
 
 	/**

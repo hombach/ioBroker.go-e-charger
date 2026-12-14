@@ -75,6 +75,7 @@ exports.phasesInUse = phasesInUse;
 exports.activePhasesFromFlags = activePhasesFromFlags;
 exports.enabledPhasesState = enabledPhasesState;
 exports.phaseAutoOverrideNotice = phaseAutoOverrideNotice;
+const datapoints_1 = require("./datapoints");
 exports.MIN_CHARGE_CURRENT = 6;
 exports.MAX_CHARGE_CURRENT = 32;
 exports.START_CHARGE_CURRENT = 10;
@@ -666,6 +667,7 @@ exports.LIVE_WALLBOX_STATES = [
     "info.carStateString",
     "info.unlockedByRFIDNo",
     "info.unlockedByRFIDName",
+    ...datapoints_1.LIVE_DIAGNOSTIC_STATES,
 ];
 function connectionTransition(wasOnline, reachable) {
     if (reachable) {
@@ -817,6 +819,7 @@ exports.API_V2_ONLY_STATUS_KEYS = [
     "ama",
     "cll",
     "mca",
+    ...datapoints_1.DIAGNOSTIC_V2_ONLY_KEYS,
 ];
 exports.RFID_V2_CARD_SLOT_KEYS = exports.RFID_V2_FILTER_KEYS.filter(key => key !== "cards");
 exports.API_V2_ONLY_FILTER_KEYS = [...exports.API_V2_ONLY_STATUS_KEYS, ...exports.RFID_V2_CARD_SLOT_KEYS];
