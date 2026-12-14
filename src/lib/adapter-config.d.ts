@@ -16,6 +16,10 @@ declare global {
 			gridPowerNegate: boolean;
 			gridPowerAckOnly: boolean;
 			gridPowerMaxAgeSeconds: number;
+			supplyLimitEnabled: boolean;
+			supplyLimitImportThreshold: number;
+			supplyLimitImportMinutes: number;
+			supplyLimitRelaxRate: number;
 			chargeManagerReservePower: number;
 			chargeManagerMaxBatteryBonus: number;
 			chargeManagerMinCurrent: number;
