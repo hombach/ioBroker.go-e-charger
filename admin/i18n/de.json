@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Ignoriert Aktualisierungen mit ack=false (z. B. von Skripten geschriebene Befehle); der letzte bestätigte Wert bleibt in Verwendung.",
 	"LBL_supplyLimitEnabled": "Versorgungsgrenze: Ladestrom senken, solange das Haus Strom aus dem Netz bezieht",
 	"LBL_supplyLimitEnabledHelp": "Für Anlagen, die weniger liefern als den berechneten Überschuss, z. B. ein Hybridwechselrichter an seiner AC-Grenze oder ein Hausspeicher an seiner Entladegrenze. Lernt aus der Netzleistung, wie viel die Anlage liefert, und hält die Ladung darunter. Benötigt das Objekt der Netzleistung.",
+	"LBL_learnChargePower": "Ladeleistung des Fahrzeugs je Ladestrom lernen",
+	"LBL_learnChargePowerHelp": "Für Fahrzeuge, die weniger Leistung ziehen als 230 V × Strom, z. B. wegen eines niedrigen Leistungsfaktors bei kleinem Strom. Während das Fahrzeug lädt, wird die gemessene Leistung jedes Ladestroms gelernt, und der ChargeManager wählt den Strom nach dieser Leistung statt nach 230 V × Strom. Wird beim Abstecken des Fahrzeugs vergessen. Die Ein-/Dreiphasen-Umschaltung rechnet weiter mit 230 V × Strom.",
 	"LBL_supplyLimitImportThreshold": "Netzbezug, der als Bezug aus dem Netz zählt [W]",
 	"LBL_supplyLimitImportThresholdHelp": "Ein Bezug über diesem Wert, während eine ChargeManager-Wallbox lädt, senkt die Versorgungsgrenze. Über der normalen Regelabweichung des Wechselrichters halten.",
 	"LBL_supplyLimitImportMinutes": "Dauer des Netzbezugs vor einer ersten Versorgungsgrenze [min]",

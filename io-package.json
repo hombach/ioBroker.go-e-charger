@@ -194,6 +194,7 @@
     "chargeManagerReservePower": 100,
     "chargeManagerMaxBatteryBonus": 2000,
     "chargeManagerMinCurrent": 6,
+    "learnChargePower": false,
     "maxChargeCurrent": 16,
     "maxAmpTotal": 16,
     "batteryMode": "priority",

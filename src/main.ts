@@ -86,6 +86,7 @@ import {
 	SUPPLY_LIMIT_RANGES,
 	supplyLimitReleasePower,
 	surplusInputsFromGridMeter,
+	trackChargePower,
 	updateReleaseRejects,
 	updateSupplyLimit,
 	validateMaxAmpTotal,
@@ -316,6 +317,7 @@ class go_e_charger extends utils.Adapter {
 				PhaseToggleWaitMs: DEFAULT_PHASE_TOGGLE_WAIT_MS,
 				LastPhaseSwitchMs: null,
 				PendingPhases: null,
+				ChargePowerTrack: { learned: {}, lastStep: null },
 				CurrentHysteresis: 0,
 				SetOptAmp: 5,
 				SetOptAllow: false,
@@ -2417,6 +2419,30 @@ class go_e_charger extends utils.Adapter {
 				this.wallboxInfoList[iWB].DelayOff = seed.shutdownDelay;
 				this.wallboxInfoList[iWB].PhaseSwitchDelay = 0;
 				this.wallboxInfoList[iWB].ChargeManagerRunning = true;
+				// the vehicle may have changed while the ChargeManager was off
+				this.wallboxInfoList[iWB].ChargePowerTrack = { learned: {}, lastStep: null };
+			}
+
+			// a phase switch that waits for the release already sizes the current for the new phase count:
+			// the automatic decision, or the fixed phase count the user requested
+			const info = this.wallboxInfoList[iWB];
+			const autoPhase = info.AutoPhase && info.HardwareMin3;
+			const inUse = phasesInUse(info.EnabledPhases, info.PhaseSwitchMode, info.ActivePhases);
+			// psm 0 (the charger switches itself) plans with the phases in use, or the grid phases while unknown
+			const plannedPhases = info.HardwareMin3 ? planningPhases(autoPhase ? info.PendingPhases : info.Charge3Phase ? 3 : 1, inUse) : 0;
+			const phases = plannedPhases || info.GridPhases;
+
+			// learns from every read, also while the home battery holds the charge back
+			if (this.config.learnChargePower) {
+				info.ChargePowerTrack = trackChargePower(info.ChargePowerTrack, {
+					carState: info.CarState,
+					released: info.Reported.alw === 1,
+					phases,
+					phasesInUse: inUse || info.GridPhases,
+					amps: Number(info.Reported.amp),
+					powerW: Number(info.ChargePower),
+					measuredAmp: info.MeasuredMaxChargeAmp,
+				});
 			}
 
 			const batteryDecision = evaluateBatteryAvailability({
@@ -2436,19 +2462,6 @@ class go_e_charger extends utils.Adapter {
 			}
 			batterySoc = batteryDecision.batterySoc;
 
-			// a phase switch that waits for the release already sizes the current for the new phase count:
-			// the automatic decision, or the fixed phase count the user requested
-			const info = this.wallboxInfoList[iWB];
-			const autoPhase = info.AutoPhase && info.HardwareMin3;
-			// psm 0 (the charger switches itself) plans with the phases in use, or the grid phases while unknown
-			const plannedPhases = info.HardwareMin3
-				? planningPhases(
-						autoPhase ? info.PendingPhases : info.Charge3Phase ? 3 : 1,
-						phasesInUse(info.EnabledPhases, info.PhaseSwitchMode, info.ActivePhases),
-					)
-				: 0;
-			const phases = plannedPhases || info.GridPhases;
-
 			// only a charger with a connected vehicle (go-e car state 2 or 3) can turn the
 			// reserved surplus into charging power - the others must not block their neighbours
 			const carState = this.wallboxInfoList[iWB].CarState;
@@ -2459,6 +2472,7 @@ class go_e_charger extends utils.Adapter {
 				state: { currentAmp: this.wallboxInfoList[iWB].SetAmp, shutdownDelay: this.wallboxInfoList[iWB].DelayOff },
 				claimsPower: carState === 2 || carState === 3,
 				released: this.wallboxInfoList[iWB].Reported.alw === 1,
+				learnedPower: this.config.learnChargePower ? info.ChargePowerTrack.learned : null,
 			});
 			served.push(iWB);
 			// the whole fleet hides inside the household consumption, so the whole fleet is added back
@@ -2522,8 +2536,10 @@ class go_e_charger extends utils.Adapter {
 			const carState = this.wallboxInfoList[iWB].CarState;
 			const limitNote =
 				supplyLimitState.limit === null ? "" : `, limit ${Math.round(supplyLimitState.limit)} W${decision.supplyLimited ? ", active" : ""}`;
+			const learned = participants[index].learnedPower?.[participants[index].phases];
+			const learnedNote = learned ? `, learned power ${JSON.stringify(learned)} (A: W)` : "";
 			this.log.debug(
-				`ChargeManager charger ${this.wallboxLabel(iWB)}: surplus ${Math.round(decision.availablePower)} W → optimal ${decision.optimalCurrent ?? 0} A, ramp ${decision.nextState.currentAmp} A, action=${decision.action} (${decision.reason}), car=${carState}${limitNote}`,
+				`ChargeManager charger ${this.wallboxLabel(iWB)}: surplus ${Math.round(decision.availablePower)} W → optimal ${decision.optimalCurrent ?? 0} A, ramp ${decision.nextState.currentAmp} A, action=${decision.action} (${decision.reason}), car=${carState}${limitNote}${learnedNote}`,
 			);
 
 			// automatic one-/three-phase switching (opt-in, gen3+ only). The decision uses the phase

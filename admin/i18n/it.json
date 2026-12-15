@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Ignora gli aggiornamenti con ack=false (ad es. comandi scritti da script); resta in uso l'ultimo valore confermato.",
 	"LBL_supplyLimitEnabled": "Limite di fornitura: ridurre la corrente di ricarica mentre la casa preleva dalla rete",
 	"LBL_supplyLimitEnabledHelp": "Per impianti che forniscono meno del surplus calcolato, ad es. un inverter ibrido al suo limite CA o una batteria domestica al suo limite di scarica. Impara dalla potenza di rete quanto fornisce l'impianto e mantiene la ricarica al di sotto. Richiede l'oggetto della potenza di rete.",
+	"LBL_learnChargePower": "Apprendere la potenza di ricarica del veicolo per corrente di ricarica",
+	"LBL_learnChargePowerHelp": "Per veicoli che assorbono meno potenza di 230 V × corrente, ad es. per un basso fattore di potenza a bassa corrente. Durante la ricarica viene appresa la potenza misurata di ogni corrente di ricarica e il ChargeManager sceglie la corrente in base a tale potenza invece di 230 V × corrente. Viene dimenticata quando il veicolo viene scollegato. La commutazione mono/trifase usa ancora 230 V × corrente.",
 	"LBL_supplyLimitImportThreshold": "Prelievo dalla rete che conta come consumo dalla rete [W]",
 	"LBL_supplyLimitImportThresholdHelp": "Un prelievo superiore a questo valore mentre una wallbox del ChargeManager ricarica abbassa il limite di fornitura. Mantenerlo sopra la normale deviazione di regolazione dell'inverter.",
 	"LBL_supplyLimitImportMinutes": "Durata del prelievo dalla rete prima di un primo limite di fornitura [min]",

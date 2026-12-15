@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Ignore les mises à jour avec ack=false (p. ex. commandes écrites par des scripts) ; la dernière valeur confirmée reste utilisée.",
 	"LBL_supplyLimitEnabled": "Limite d'alimentation : réduire le courant de charge tant que la maison soutire du réseau",
 	"LBL_supplyLimitEnabledHelp": "Pour les installations qui fournissent moins que le surplus calculé, p. ex. un onduleur hybride à sa limite CA ou une batterie domestique à sa limite de décharge. Apprend de la puissance réseau combien l'installation fournit et maintient la charge en dessous. Nécessite l'objet de la puissance réseau.",
+	"LBL_learnChargePower": "Apprendre la puissance de charge du véhicule par courant de charge",
+	"LBL_learnChargePowerHelp": "Pour les véhicules qui consomment moins que 230 V × courant, p. ex. à cause d'un faible facteur de puissance à faible courant. Pendant la charge, la puissance mesurée de chaque courant de charge est apprise et le ChargeManager choisit le courant selon cette puissance au lieu de 230 V × courant. Oubliée lorsque le véhicule est débranché. La commutation mono/triphasée utilise toujours 230 V × courant.",
 	"LBL_supplyLimitImportThreshold": "Soutirage réseau compté comme prélèvement sur le réseau [W]",
 	"LBL_supplyLimitImportThresholdHelp": "Un soutirage supérieur à cette valeur pendant qu'une wallbox du ChargeManager charge abaisse la limite d'alimentation. À garder au-dessus de l'écart de régulation normal de l'onduleur.",
 	"LBL_supplyLimitImportMinutes": "Durée du soutirage réseau avant une première limite d'alimentation [min]",

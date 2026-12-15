@@ -147,6 +147,11 @@ export interface ChargeCalculationInput {
 	maximumChargeCurrent: number;
 	/** Number of active charging phases */
 	phases: number;
+	/**
+	 * Charging power the connected vehicle drew per phase count and current (see
+	 * {@link learnChargePower}); replaces 230 V x A where known. `null` or absent: 230 V x A
+	 */
+	learnedPower?: LearnedChargePower | null;
 }
 
 /** Internal state carried between ChargeManager control cycles. */
@@ -320,8 +325,17 @@ export function calculateOptimalChargeCurrent(input: ChargeCalculationInput): nu
 		return null;
 	}
 	const calculatedCurrent = Math.floor(availablePower / PHASE_VOLTAGE / input.phases);
-
-	return Math.max(0, Math.min(calculatedCurrent, input.maximumChargeCurrent));
+	if (!input.learnedPower?.[input.phases]) {
+		return Math.max(0, Math.min(calculatedCurrent, input.maximumChargeCurrent));
+	}
+	// with a learned power the highest current whose power fits; a vehicle with a low power factor
+	// at low current draws far less than 230 V x A (Zoe, three phases 8 A: 4.1 kW instead of 5.5 kW)
+	for (let amps = input.maximumChargeCurrent; amps >= MIN_CHARGE_CURRENT; amps--) {
+		if (chargePowerAt(amps, input.phases, input.learnedPower) <= availablePower) {
+			return amps;
+		}
+	}
+	return Math.max(0, Math.min(calculatedCurrent, MIN_CHARGE_CURRENT - 1));
 }
 
 /**
@@ -384,9 +398,18 @@ export const CURRENT_DEADBAND = 2;
  * @param minimum Minimum current allowed by the ChargeManager
  * @param followDown Follow a downward gap of one ampere as well - set while the learned supply
  *        limit sets the target, because the ampere the deadband keeps is drawn from the grid there
+ * @param followUp Follow an upward gap of one ampere as well - set when the power of the next step
+ *        was measured, so the target is no estimate and the step fits the surplus as a whole
  * @returns A finite target between 0 and the configured maximum
  */
-export function stepChargeCurrent(current: number, target: number, maximum = MAX_CHARGE_CURRENT, minimum = MIN_CHARGE_CURRENT, followDown = false): number {
+export function stepChargeCurrent(
+	current: number,
+	target: number,
+	maximum = MAX_CHARGE_CURRENT,
+	minimum = MIN_CHARGE_CURRENT,
+	followDown = false,
+	followUp = false,
+): number {
 	const safeMaximum = Number.isInteger(maximum) && maximum >= MIN_CHARGE_CURRENT && maximum <= MAX_CHARGE_CURRENT ? maximum : MAX_CHARGE_CURRENT;
 	const safeMinimum = Number.isInteger(minimum) && minimum >= MIN_CHARGE_CURRENT && minimum <= safeMaximum ? minimum : MIN_CHARGE_CURRENT;
 	const safeCurrent = Number.isFinite(current) ? Math.max(0, Math.min(Math.trunc(current), safeMaximum)) : 0;
@@ -401,7 +424,7 @@ export function stepChargeCurrent(current: number, target: number, maximum = MAX
 	const start = resolveStartChargeCurrent(safeMinimum, safeMaximum);
 	const reachesStart = safeCurrent < start && safeTarget >= start;
 	const atRangeEnd = safeTarget <= safeMinimum || safeTarget === safeMaximum || reachesStart;
-	if (atRangeEnd || Math.abs(gap) >= CURRENT_DEADBAND || (followDown && gap < 0)) {
+	if (atRangeEnd || Math.abs(gap) >= CURRENT_DEADBAND || (followDown && gap < 0) || (followUp && gap > 0)) {
 		return safeCurrent + Math.sign(gap);
 	}
 	return safeCurrent;
@@ -454,7 +477,16 @@ export function decideChargeManager(input: ChargeManagerControllerInput): Charge
 
 	const supplyLimited = isSupplyLimited(input);
 	const tagged = (decision: ChargeManagerDecision): ChargeManagerDecision => (supplyLimited ? { ...decision, supplyLimited: true } : decision);
-	const currentAmp = stepChargeCurrent(input.state.currentAmp, optimalCurrent, input.maximumChargeCurrent, input.minimumChargeCurrent, supplyLimited);
+	// a measured next step needs no deadband: the way back down stays two amperes wide, so it cannot hunt
+	const nextStepMeasured = Number.isFinite(input.learnedPower?.[input.phases]?.[input.state.currentAmp + 1]);
+	const currentAmp = stepChargeCurrent(
+		input.state.currentAmp,
+		optimalCurrent,
+		input.maximumChargeCurrent,
+		input.minimumChargeCurrent,
+		supplyLimited,
+		nextStepMeasured,
+	);
 	const startChargeCurrent = resolveStartChargeCurrent(input.minimumChargeCurrent, input.maximumChargeCurrent);
 	// while ramping up to a raised minimum current the target is briefly below the minimum;
 	// do not count that as an insufficient-surplus cycle
@@ -647,10 +679,12 @@ export interface FleetParticipant {
 	claimsPower: boolean;
 	/** The charger reports the charge release (`alw` 1) */
 	released?: boolean;
+	/** Learned charging power of the vehicle at this wallbox, see {@link ChargeCalculationInput.learnedPower} */
+	learnedPower?: LearnedChargePower | null;
 }
 
 /** Shared measurements for one fleet-wide ChargeManager cycle; the per-wallbox parts live in {@link FleetParticipant}. */
-export type FleetSurplusInput = Omit<ChargeCalculationInput, "maximumChargeCurrent" | "phases">;
+export type FleetSurplusInput = Omit<ChargeCalculationInput, "maximumChargeCurrent" | "phases" | "learnedPower">;
 
 /** A per-wallbox {@link ChargeManagerDecision} plus the raw surplus power it was offered, for the phase-switch decision. */
 export interface FleetChargeDecision extends ChargeManagerDecision {
@@ -696,6 +730,7 @@ export function decideChargeManagerFleet(shared: FleetSurplusInput, participants
 			phases: participant.phases,
 			state: participant.state,
 			released: participant.released,
+			learnedPower: participant.learnedPower,
 		});
 		// the raw surplus power offered to this wallbox drives its one-/three-phase decision
 		const availablePower = calculateAvailableSurplusPower(surplus) ?? 0;
@@ -703,7 +738,7 @@ export function decideChargeManagerFleet(shared: FleetSurplusInput, participants
 		if (participant.claimsPower) {
 			// reserve the larger of what this wallbox wants and what it still draws while ramping down
 			const reservedCurrent = Math.max(decision.optimalCurrent ?? 0, decision.nextState.currentAmp);
-			claimedPower += reservedCurrent * PHASE_VOLTAGE * participant.phases;
+			claimedPower += chargePowerAt(reservedCurrent, participant.phases, participant.learnedPower);
 		}
 
 		return { ...decision, availablePower };
@@ -1017,6 +1052,144 @@ export function chargePowerFromStatusV1(nrg: unknown): number {
 	}
 	const power = Number(raw) * 10;
 	return Number.isFinite(power) ? power : Number.NaN;
+}
+
+/** Weight of a new steady sample in the learned power of a step */
+export const LEARN_CHARGE_POWER_WEIGHT = 0.2;
+/**
+ * Share of the set current below which the vehicle limits the charge itself (end of charge); such a
+ * sample says nothing about the step (2026-10-04 16:08: 12 A set, 8.1 A drawn)
+ */
+export const LEARN_CHARGE_POWER_TAPER_SHARE = 0.85;
+/** Amperes from a learned step within which an unknown step is scaled from it instead of 230 V x A */
+export const LEARN_CHARGE_POWER_NEAR_A = 2;
+
+/** Learned charging power [W] by phase count, then by set current [A] */
+export type LearnedChargePower = Record<number, Record<number, number>>;
+
+/** One reading of a running charge for {@link learnChargePower}. */
+export interface ChargePowerSample {
+	/** Phase count the charge runs with */
+	phases: number;
+	/** Current set at the charger */
+	amps: number;
+	/** Measured charging power in watts */
+	powerW: number;
+	/** Highest measured phase current in amperes */
+	measuredAmp: number;
+	/** Same phases and current in the read before, so the vehicle had a cycle to settle */
+	steady: boolean;
+}
+
+/**
+ * Adds a steady reading to the learned power of its step. Only a vehicle drawing at least
+ * {@link LEARN_CHARGE_POWER_TAPER_SHARE} of the set current counts: below that it limits the charge
+ * itself and the power belongs to its charge curve, not to the step.
+ *
+ * @param learned Table so far; not changed
+ * @param sample Reading of this cycle
+ * @returns A new table with the step moved towards the reading, or `learned` itself when the reading does not count
+ */
+export function learnChargePower(learned: LearnedChargePower | null, sample: ChargePowerSample): LearnedChargePower {
+	const base = learned !== null && typeof learned === "object" ? learned : {};
+	const { phases, amps, powerW, measuredAmp } = sample;
+	if (
+		sample.steady !== true ||
+		(phases !== 1 && phases !== 3) ||
+		!Number.isInteger(amps) ||
+		amps < MIN_CHARGE_CURRENT ||
+		amps > MAX_CHARGE_CURRENT ||
+		!Number.isFinite(powerW) ||
+		powerW < IDLE_CHARGE_POWER ||
+		!Number.isFinite(measuredAmp) ||
+		measuredAmp < amps * LEARN_CHARGE_POWER_TAPER_SHARE
+	) {
+		return learned ?? base;
+	}
+	const old = base[phases]?.[amps];
+	const power = Number.isFinite(old) ? old + LEARN_CHARGE_POWER_WEIGHT * (powerW - old) : powerW;
+	return { ...base, [phases]: { ...base[phases], [amps]: Math.round(power) } };
+}
+
+/**
+ * Charging power a current is expected to draw: the learned power of the step; else scaled from
+ * the nearest learned step at most {@link LEARN_CHARGE_POWER_NEAR_A} away, the lower one first;
+ * else 230 V x A, which keeps a current far from anything learned where the 230 V formula has it.
+ *
+ * @param amps Current in amperes
+ * @param phases Phase count
+ * @param learned Learned table, or `null`
+ * @returns Expected charging power in watts
+ */
+export function chargePowerAt(amps: number, phases: number, learned: LearnedChargePower | null | undefined): number {
+	const known = learned?.[phases];
+	if (known) {
+		if (Number.isFinite(known[amps])) {
+			return known[amps];
+		}
+		for (let distance = 1; distance <= LEARN_CHARGE_POWER_NEAR_A; distance++) {
+			const near = [amps - distance, amps + distance].find(step => step > 0 && Number.isFinite(known[step]));
+			if (near !== undefined) {
+				return (known[near] * amps) / near;
+			}
+		}
+	}
+	return amps * PHASE_VOLTAGE * phases;
+}
+
+/** What {@link trackChargePower} keeps between control cycles. */
+export interface ChargePowerTrack {
+	/** Learned power of the vehicle connected now */
+	learned: LearnedChargePower;
+	/** Phases and current of the last read with a running charge (`"3/8"`), or `null` */
+	lastStep: string | null;
+}
+
+/** One read of a wallbox for {@link trackChargePower}. */
+export interface ChargePowerReading {
+	/** go-e car state (1 = no car, 2 = charging) */
+	carState: number;
+	/** The charger reports the charge release */
+	released: boolean;
+	/** Phase count the ChargeManager plans with */
+	phases: number;
+	/** Phase count the charger runs with right now */
+	phasesInUse: number;
+	/** Current the charger reports as set */
+	amps: number;
+	/** Measured charging power in watts */
+	powerW: number;
+	/** Highest measured phase current in amperes */
+	measuredAmp: number;
+}
+
+/**
+ * Follows a wallbox from read to read and learns the power of each step its vehicle charges with.
+ * The table belongs to the vehicle, so an unplug forgets it. A step counts once the charger reported
+ * it in two reads in a row; while a phase switch is still planned the current belongs to the old
+ * phase count and nothing is learned.
+ *
+ * @param track State from the previous read
+ * @param reading This read
+ * @returns State for the next read
+ */
+export function trackChargePower(track: ChargePowerTrack, reading: ChargePowerReading): ChargePowerTrack {
+	if (isVehicleDisconnected(reading.carState)) {
+		return { learned: {}, lastStep: null };
+	}
+	const charging = reading.released && reading.carState === 2 && reading.phases === reading.phasesInUse && (reading.phases === 1 || reading.phases === 3);
+	if (!charging) {
+		return { learned: track.learned, lastStep: null };
+	}
+	const step = `${reading.phases}/${reading.amps}`;
+	const learned = learnChargePower(track.learned, {
+		phases: reading.phases,
+		amps: reading.amps,
+		powerW: reading.powerW,
+		measuredAmp: reading.measuredAmp,
+		steady: step === track.lastStep,
+	});
+	return { learned, lastStep: step };
 }
 
 /**
