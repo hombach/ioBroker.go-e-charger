@@ -23,6 +23,7 @@ declare global {
 			chargeManagerReservePower: number;
 			chargeManagerMaxBatteryBonus: number;
 			chargeManagerMinCurrent: number;
+			learnChargePower: boolean;
 			maxChargeCurrent: number;
 			maxAmpTotal: number;
 			batteryMode: "disabled" | "minimumSoc" | "priority";

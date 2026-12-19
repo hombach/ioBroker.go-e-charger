@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Ignores updates with ack=false (e.g. commands written by scripts); the last acknowledged value stays in use.",
 	"LBL_supplyLimitEnabled": "Supply limit: lower the charging current while the house draws from the grid",
 	"LBL_supplyLimitEnabledHelp": "For installations that deliver less than the calculated surplus, e.g. a hybrid inverter at its AC limit or a home battery at its discharge limit. Learns from the grid power how much the installation delivers and keeps the charge below it. Needs the grid power object.",
+	"LBL_learnChargePower": "Learn the charging power of the vehicle per charging current",
+	"LBL_learnChargePowerHelp": "For vehicles that draw less power than 230 V × current, e.g. because of a low power factor at low current. While the vehicle charges, the measured power of every charging current is learned, and the ChargeManager picks the current by that power instead of 230 V × current. Forgotten when the vehicle is unplugged. The one-/three-phase switching still uses 230 V × current.",
 	"LBL_supplyLimitImportThreshold": "Grid import that counts as drawing from the grid [W]",
 	"LBL_supplyLimitImportThresholdHelp": "An import above this value while a ChargeManager wallbox charges lowers the supply limit. Keep it above the normal control deviation of the inverter.",
 	"LBL_supplyLimitImportMinutes": "Duration of the grid import before a first supply limit [min]",

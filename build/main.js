@@ -185,6 +185,7 @@ class go_e_charger extends utils.Adapter {
                 PhaseToggleWaitMs: chargeManagerUtils_1.DEFAULT_PHASE_TOGGLE_WAIT_MS,
                 LastPhaseSwitchMs: null,
                 PendingPhases: null,
+                ChargePowerTrack: { learned: {}, lastStep: null },
                 CurrentHysteresis: 0,
                 SetOptAmp: 5,
                 SetOptAllow: false,
@@ -1446,6 +1447,23 @@ class go_e_charger extends utils.Adapter {
                 this.wallboxInfoList[iWB].DelayOff = seed.shutdownDelay;
                 this.wallboxInfoList[iWB].PhaseSwitchDelay = 0;
                 this.wallboxInfoList[iWB].ChargeManagerRunning = true;
+                this.wallboxInfoList[iWB].ChargePowerTrack = { learned: {}, lastStep: null };
+            }
+            const info = this.wallboxInfoList[iWB];
+            const autoPhase = info.AutoPhase && info.HardwareMin3;
+            const inUse = (0, chargeManagerUtils_1.phasesInUse)(info.EnabledPhases, info.PhaseSwitchMode, info.ActivePhases);
+            const plannedPhases = info.HardwareMin3 ? (0, chargeManagerUtils_1.planningPhases)(autoPhase ? info.PendingPhases : info.Charge3Phase ? 3 : 1, inUse) : 0;
+            const phases = plannedPhases || info.GridPhases;
+            if (this.config.learnChargePower) {
+                info.ChargePowerTrack = (0, chargeManagerUtils_1.trackChargePower)(info.ChargePowerTrack, {
+                    carState: info.CarState,
+                    released: info.Reported.alw === 1,
+                    phases,
+                    phasesInUse: inUse || info.GridPhases,
+                    amps: Number(info.Reported.amp),
+                    powerW: Number(info.ChargePower),
+                    measuredAmp: info.MeasuredMaxChargeAmp,
+                });
             }
             const batteryDecision = (0, chargeManagerUtils_1.evaluateBatteryAvailability)({
                 mode: chargeManagerBatteryMode,
@@ -1463,12 +1481,6 @@ class go_e_charger extends utils.Adapter {
                 continue;
             }
             batterySoc = batteryDecision.batterySoc;
-            const info = this.wallboxInfoList[iWB];
-            const autoPhase = info.AutoPhase && info.HardwareMin3;
-            const plannedPhases = info.HardwareMin3
-                ? (0, chargeManagerUtils_1.planningPhases)(autoPhase ? info.PendingPhases : info.Charge3Phase ? 3 : 1, (0, chargeManagerUtils_1.phasesInUse)(info.EnabledPhases, info.PhaseSwitchMode, info.ActivePhases))
-                : 0;
-            const phases = plannedPhases || info.GridPhases;
             const carState = this.wallboxInfoList[iWB].CarState;
             participants.push({
                 phases,
@@ -1477,6 +1489,7 @@ class go_e_charger extends utils.Adapter {
                 state: { currentAmp: this.wallboxInfoList[iWB].SetAmp, shutdownDelay: this.wallboxInfoList[iWB].DelayOff },
                 claimsPower: carState === 2 || carState === 3,
                 released: this.wallboxInfoList[iWB].Reported.alw === 1,
+                learnedPower: this.config.learnChargePower ? info.ChargePowerTrack.learned : null,
             });
             served.push(iWB);
             fleetChargePower += this.wallboxInfoList[iWB].ChargePower;
@@ -1522,7 +1535,9 @@ class go_e_charger extends utils.Adapter {
             const decision = decisions[index];
             const carState = this.wallboxInfoList[iWB].CarState;
             const limitNote = supplyLimitState.limit === null ? "" : `, limit ${Math.round(supplyLimitState.limit)} W${decision.supplyLimited ? ", active" : ""}`;
-            this.log.debug(`ChargeManager charger ${this.wallboxLabel(iWB)}: surplus ${Math.round(decision.availablePower)} W → optimal ${decision.optimalCurrent ?? 0} A, ramp ${decision.nextState.currentAmp} A, action=${decision.action} (${decision.reason}), car=${carState}${limitNote}`);
+            const learned = participants[index].learnedPower?.[participants[index].phases];
+            const learnedNote = learned ? `, learned power ${JSON.stringify(learned)} (A: W)` : "";
+            this.log.debug(`ChargeManager charger ${this.wallboxLabel(iWB)}: surplus ${Math.round(decision.availablePower)} W → optimal ${decision.optimalCurrent ?? 0} A, ramp ${decision.nextState.currentAmp} A, action=${decision.action} (${decision.reason}), car=${carState}${limitNote}${learnedNote}`);
             const info = this.wallboxInfoList[iWB];
             if (info.AutoPhase && info.HardwareMin3 && !(0, chargeManagerUtils_1.isVehicleDisconnected)(info.CarState)) {
                 const participant = participants[index];
