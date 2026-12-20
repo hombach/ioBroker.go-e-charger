@@ -256,6 +256,15 @@ export interface IWallboxInfo {
 /**
  * ProjectUtils
  */
+/** How long object IDs and written values are remembered before they are checked / written again (self-healing). */
+export const KNOWN_OBJECTS_TTL_MS = 3_600_000;
+
+/** Object IDs known to exist and values last written with ack, shared by all helpers of one adapter instance. */
+const knownObjects = new WeakMap<utils.AdapterInstance, { ids: Set<string>; values: Map<string, ioBroker.StateValue>; since: number }>();
+
+/**
+ * ProjectUtils
+ */
 export class ProjectUtils {
 	adapter: utils.AdapterInstance;
 
@@ -266,6 +275,92 @@ export class ProjectUtils {
 	 */
 	constructor(adapter: utils.AdapterInstance) {
 		this.adapter = adapter;
+	}
+
+	/**
+	 * Returns the cache entry of the adapter instance; it is reset every {@link KNOWN_OBJECTS_TTL_MS}, so an object
+	 * deleted by the user is created again and every value is written again at the latest after that time.
+	 *
+	 * @returns The shared cache entry.
+	 */
+	private cacheEntry(): { ids: Set<string>; values: Map<string, ioBroker.StateValue>; since: number } {
+		let entry = knownObjects.get(this.adapter);
+		if (!entry || Date.now() - entry.since > KNOWN_OBJECTS_TTL_MS) {
+			entry = { ids: new Set<string>(), values: new Map<string, ioBroker.StateValue>(), since: Date.now() };
+			knownObjects.set(this.adapter, entry);
+		}
+		return entry;
+	}
+
+	/**
+	 * Returns the set of object IDs known to exist (shared by all ProjectUtils helpers of the adapter instance).
+	 *
+	 * @returns The shared set of relative object IDs.
+	 */
+	protected knownObjectIds(): Set<string> {
+		return this.cacheEntry().ids;
+	}
+
+	/**
+	 * Creates an object if it does not exist yet (or merges it in forceMode). Objects created or found once are
+	 * remembered, so following writes of the same state skip the object DB.
+	 *
+	 * @param id - Relative object ID.
+	 * @param obj - Object to create.
+	 * @param forceMode - true: always merge the object (extendObject), e.g. to update roles on start.
+	 * @returns Resolves when the object exists.
+	 */
+	protected async ensureObject(id: string, obj: ioBroker.SettableObject, forceMode = false): Promise<void> {
+		const ids = this.knownObjectIds();
+		if (forceMode) {
+			await this.adapter.extendObject(id, obj);
+		} else if (!ids.has(id)) {
+			await this.adapter.setObjectNotExistsAsync(id, obj);
+		}
+		ids.add(id);
+	}
+
+	/**
+	 * Writes a value with ack, skipping the write if exactly this value was written by ProjectUtils before
+	 * (write-on-change). Only used for read-only states: writeable states (e.g. Settings.*) are always written,
+	 * so a user write with ack=false is never left unacknowledged.
+	 *
+	 * @param id - Relative state ID.
+	 * @param value - Value to write.
+	 * @param writeable - Whether the state is writeable by users.
+	 * @returns Resolves when the value is written (or skipped).
+	 */
+	private async writeValue(id: string, value: ioBroker.StateValue, writeable: boolean): Promise<void> {
+		const values = this.cacheEntry().values;
+		if (!writeable && values.has(id) && Object.is(values.get(id), value)) {
+			return;
+		}
+		await this.adapter.setState(id, { val: value, ack: true });
+		if (writeable) {
+			values.delete(id);
+		} else {
+			values.set(id, value);
+		}
+	}
+
+	/**
+	 * Forgets the last written value of a state (or of all states below a prefix ending with "."), so the next
+	 * checkAndSet* call writes it again. Call this whenever a state written by ProjectUtils is also written
+	 * directly with adapter.setState().
+	 *
+	 * @param idOrPrefix - Relative state ID, or a prefix ending with ".".
+	 */
+	forgetValue(idOrPrefix: string): void {
+		const values = this.cacheEntry().values;
+		if (idOrPrefix.endsWith(".")) {
+			for (const id of [...values.keys()]) {
+				if (id.startsWith(idOrPrefix)) {
+					values.delete(id);
+				}
+			}
+		} else {
+			values.delete(idOrPrefix);
+		}
 	}
 
 	/**
@@ -326,11 +421,16 @@ export class ProjectUtils {
 	 * @returns A Promise that resolves with true if the state exists, otherwise resolves with false.
 	 */
 	private async verifyStateAvailable(stateName: string): Promise<boolean> {
+		const ids = this.knownObjectIds();
+		if (ids.has(stateName)) {
+			return true;
+		}
 		const stateObject = await this.adapter.getObjectAsync(stateName); // Check state existence
 		if (!stateObject) {
 			this.adapter.log.debug(`[verifyStateAvailable](${stateName}): State does not exist.`);
 			return false;
 		}
+		ids.add(stateName);
 		return true;
 	}
 
@@ -388,15 +488,26 @@ export class ProjectUtils {
 	 * @param inputVar - The state variable to check, which can be of type `ioBroker.State`, `null`, or `undefined`.
 	 * @returns A boolean indicating whether the input variable is considered empty (`true` if empty, `false` otherwise).
 	 */
-	private isLikeEmpty(inputVar: ioBroker.State | null | undefined): boolean {
-		if (typeof inputVar !== "undefined" && inputVar !== null) {
-			const sTemp = JSON.stringify(inputVar).replace(/[\s"'[\]{}]/g, "");
-			if (sTemp !== "") {
-				return false;
-			}
+	isLikeEmpty(inputVar: unknown): boolean {
+		if (inputVar === undefined || inputVar === null) {
 			return true;
 		}
-		return true;
+		switch (typeof inputVar) {
+			case "string":
+				return isEmptyText(inputVar);
+			case "object":
+				if (Array.isArray(inputVar)) {
+					return inputVar.every(item => this.isLikeEmpty(item));
+				}
+				for (const key in inputVar) {
+					if (Object.prototype.hasOwnProperty.call(inputVar, key) && !isEmptyText(key)) {
+						return false;
+					}
+				}
+				return true;
+			default:
+				return false; // numbers (incl. 0) and booleans (incl. false) are content
+		}
 	}
 
 	/**
@@ -431,12 +542,10 @@ export class ProjectUtils {
 			};
 			// forceMode uses extendObject (merge) instead of setObject, so user customizations
 			// (e.g. history/logging settings) on the state are preserved across restarts (see #927 / S5054).
-			await (forceMode
-				? this.adapter.extendObject(stateName, { type: "state", common: commonObj, native: {} })
-				: this.adapter.setObjectNotExistsAsync(stateName, { type: "state", common: commonObj, native: {} }));
+			await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
 
 			if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-				await this.adapter.setState(stateName, { val: value, ack: true });
+				await this.writeValue(stateName, value, writeable);
 			}
 		}
 	}
@@ -485,12 +594,12 @@ export class ProjectUtils {
 				...(step != null ? { step } : {}),
 			};
 
-			await (forceMode
-				? this.adapter.extendObject(stateName, { type: "state", common: commonObj, native: {} })
-				: this.adapter.setObjectNotExistsAsync(stateName, { type: "state", common: commonObj, native: {} }));
+			// forceMode uses extendObject (merge) instead of setObject, so user customizations
+			// (e.g. history/logging settings) on the state are preserved across restarts (see #927 / S5054).
+			await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
 
 			if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-				await this.adapter.setState(stateName, { val: value, ack: true });
+				await this.writeValue(stateName, value, writeable);
 			}
 		}
 	}
@@ -526,12 +635,12 @@ export class ProjectUtils {
 				write: writeable,
 			};
 
-			await (forceMode
-				? this.adapter.extendObject(stateName, { type: "state", common: commonObj, native: {} })
-				: this.adapter.setObjectNotExistsAsync(stateName, { type: "state", common: commonObj, native: {} }));
+			// forceMode uses extendObject (merge) instead of setObject, so user customizations
+			// (e.g. history/logging settings) on the state are preserved across restarts (see #927 / S5054).
+			await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
 
 			if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-				await this.adapter.setState(stateName, { val: value, ack: true });
+				await this.writeValue(stateName, value, writeable);
 			}
 		}
 	}
@@ -666,4 +775,21 @@ export class ProjectUtils {
 		// Construct the final error message string with status, context, and error messages
 		return `Error (${err.statusMessage || err.statusText || "Unknown Status"}) occurred during: -${context}- : ${errorMessages}`;
 	}
+}
+
+/**
+ * Whether a text consists only of whitespace, quotes and brackets (the characters the former
+ * JSON-based check stripped), without allocating.
+ *
+ * @param text - Text to check.
+ * @returns true if the text has no other characters.
+ */
+function isEmptyText(text: string): boolean {
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (!(c === '"' || c === "'" || c === "[" || c === "]" || c === "{" || c === "}" || c.trim() === "")) {
+			return false;
+		}
+	}
+	return true;
 }

@@ -979,6 +979,7 @@ class go_e_charger extends utils.Adapter {
             if (await this.getObjectAsync(id)) {
                 await this.setState(id, { val: null, ack: true });
                 this.datapointWriter.forget(id);
+                this.projectUtils.forgetValue(id);
             }
         }
     }

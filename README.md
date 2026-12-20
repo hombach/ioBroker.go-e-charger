@@ -319,6 +319,10 @@ If you enjoyed this project – or are just feeling generous – consider buying
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+
+- (HombachC) less CPU and database load: states are created only once (object cache) and read-only states are only written when their value changes; faster empty check for state reads
+
 ### 1.13.0 (2026-12-14)
 
 - (HombachC) new read-only datapoints per charger from the existing status reads: temperatures (`info.temperature1…`), error code and text, `modelStatus` and text, current, power and power factor per phase, neutral voltage, cable current limit and cable lock state, WiFi state and signal strength and serial number; only for values the charger delivers (#922)
