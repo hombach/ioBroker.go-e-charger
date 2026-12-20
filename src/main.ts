@@ -9,6 +9,7 @@ import {
 	apiV2AuthorizeWrite,
 	apiV2ErrorRejection,
 	apiV2OnlyStatusUrl,
+	apiV2StatusUrl,
 	apiV2WriteFor,
 	apiV2WriteRejection,
 	autoPhaseSupported,
@@ -78,10 +79,10 @@ import {
 	resolveStartChargeCurrent,
 	resolveWallboxCurrentLimits,
 	retryApiV2Unfiltered,
-	RFID_V2_FILTER_KEYS,
 	rfidCardsFromV1,
 	seedChargeManagerState,
 	START_CHARGE_CURRENT,
+	shouldFallbackApiV2ToV1,
 	statusV1FromV2,
 	SUPPLY_LIMIT_RANGES,
 	supplyLimitReleasePower,
@@ -108,7 +109,7 @@ import {
 	type TotalCurrentAllocation,
 	type TotalCurrentParticipant,
 } from "./lib/chargeManagerUtils";
-import { DIAGNOSTIC_V2_KEYS, DatapointWriter, diagnosticDatapoints, type StatusApi } from "./lib/datapoints";
+import { DatapointWriter, diagnosticDatapoints, type StatusApi } from "./lib/datapoints";
 import { attachHttpDebugLog } from "./lib/httpDebugLog";
 import { ForeignStateCache } from "./lib/foreignStateCache";
 import { ProjectUtils, type IWallboxInfo } from "./lib/projectUtils";
@@ -419,9 +420,15 @@ class go_e_charger extends utils.Adapter {
 				);
 
 				if (wallBox.ipAddress) {
-					// chargers without API V1 (go-e CORE / PRO, #939) are detected first and read over API V2 only
+					// chargers without API V1 (go-e CORE / PRO, #939) are detected first and read over API V2 only;
+					// gen 3+ chargers with both APIs also poll API V2 only (single HTTP request instead of V1 + V2)
 					if ((await this.detectApiMode(iWB)) === "v2") {
 						await this.Read_ChargerAPIV2Only(iWB);
+					} else if (this.wallboxInfoList[iWB].HardwareMin3) {
+						const v2Ok = await this.Read_ChargerAPIV2Primary(iWB);
+						if (!v2Ok && !this.wallboxInfoList[iWB].HardwareMin3) {
+							await this.Read_ChargerAPIV1(iWB);
+						}
 					} else {
 						await this.Read_ChargerAPIV1(iWB);
 						// an unreachable charger cannot answer on API V2 either - skip the misleading "gen 1/2" warning
@@ -1875,20 +1882,19 @@ class go_e_charger extends utils.Adapter {
 	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
 	 */
 	async Read_ChargerAPIV2(iWB: number): Promise<void> {
+		const info = this.wallboxInfoList[iWB];
+		const ipAddress = this.config.wallBoxList[iWB].ipAddress;
 		await this.axiosInstance
-			.get(
-				`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${RFID_V2_FILTER_KEYS.join(",")},${DIAGNOSTIC_V2_KEYS.join(",")}`,
-				{
-					transformResponse: r => r,
-				},
-			)
+			.get(apiV2StatusUrl(ipAddress, info.ApiV2Unfiltered), {
+				transformResponse: r => r,
+			})
 			.then(async response => {
 				//.status == 200
-				const result = JSON.parse(response.data);
+				const result = normalizeStatusV2(JSON.parse(response.data));
 				this.log.debug(`Read charger ${this.wallboxLabel(iWB)} API V2`);
-				this.wallboxInfoList[iWB].HardwareMin3 = true;
+				info.HardwareMin3 = true;
 				try {
-					await this.ParseStatusAPIV2(result, iWB);
+					await this.ParseStatusAPIV2(result as Parameters<go_e_charger["ParseStatusAPIV2"]>[0], iWB);
 				} catch (error) {
 					this.log.error(`Error parsing go-e charger ${this.wallboxLabel(iWB)} API V2 response: ${error as Error}`);
 				}
@@ -2048,7 +2054,7 @@ class go_e_charger extends utils.Adapter {
 			const datapoints = diagnosticDatapoints(status as Record<string, unknown>, {
 				api,
 				phaseFlags,
-				phaseDetails: api === (info.ApiMode === "v2" ? "v2" : "v1"),
+				phaseDetails: api === (info.HardwareMin3 ? "v2" : "v1"),
 				includeError: api === "v2" || !info.HardwareMin3,
 			});
 			await this.datapointWriter.write(`Wallbox_${iWB}`, datapoints);
@@ -2119,7 +2125,8 @@ class go_e_charger extends utils.Adapter {
 					throw new Error(`no API V1 status: ${JSON.stringify(String(response.data).slice(0, 80))}`);
 				}
 				info.ApiDetected = true;
-				this.log.debug(`Charger ${this.wallboxLabel(iWB)} answers on API V1 and API V2 - using API V1 with API V2 extras`);
+				info.HardwareMin3 = true;
+				this.log.debug(`Charger ${this.wallboxLabel(iWB)} answers on API V1 and API V2 - using HTTP API v2 for status polling and API V1 for control`);
 				return info.ApiMode;
 			} catch (error) {
 				v1Error = error;
@@ -2177,7 +2184,71 @@ class go_e_charger extends utils.Adapter {
 	}
 
 	/**
+	 * Reads a gen 3+ charger (which also supports API V1) over API V2 in a single HTTP request,
+	 * avoiding redundant V1 `/status` + V2 `/api/status` polling every cycle.
+	 *
+	 * The API V2 status is normalized, converted to the API V1 shape via {@link statusV1FromV2} for
+	 * {@link ParseStatusAPIV1}, and then parsed by {@link ParseStatusAPIV2} for the API V2 extras
+	 * (force state, phase mode, RFID, diagnostics, hardware limits).
+	 *
+	 * If API V2 returns HTTP 404/401/403 (disabled or password-protected in the go-e app),
+	 * `HardwareMin3` is cleared so the caller can fall back to API V1 immediately without marking the
+	 * charger unreachable. Network/timeout errors mark the charger unreachable directly without doubling
+	 * the timeout on a second V1 request.
+	 *
+	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
+	 * @returns `true` if the API V2 read succeeded, `false` on error or fallback
+	 */
+	async Read_ChargerAPIV2Primary(iWB: number): Promise<boolean> {
+		const info = this.wallboxInfoList[iWB];
+		const ipAddress = this.config.wallBoxList[iWB].ipAddress;
+		try {
+			let response;
+			try {
+				response = await this.axiosInstance.get(apiV2StatusUrl(ipAddress, info.ApiV2Unfiltered), { transformResponse: r => r });
+			} catch (error) {
+				if (!retryApiV2Unfiltered(error, info.ApiV2Unfiltered)) {
+					throw error;
+				}
+				response = await this.axiosInstance.get(apiV2StatusUrl(ipAddress, true), { transformResponse: r => r });
+				JSON.parse(response.data);
+				info.ApiV2Unfiltered = true;
+				this.log.info(
+					`Charger ${this.wallboxLabel(iWB, true)} refuses the filtered HTTP API v2 status (HTTP 400) but answers the full status - reading it without filter from now on`,
+				);
+			}
+			this.log.debug(`Read charger ${this.wallboxLabel(iWB)} API V2 (primary)${info.ApiV2Unfiltered ? " without filter" : ""}`);
+			const status = normalizeStatusV2(JSON.parse(response.data));
+			info.HardwareMin3 = true;
+			info.ApiDetected = true;
+			await this.ParseStatusAPIV1(statusV1FromV2(status), iWB);
+			await this.ParseStatusAPIV2(status as Parameters<go_e_charger["ParseStatusAPIV2"]>[0], iWB);
+			await this.setWallboxReachable(iWB);
+			return true;
+		} catch (error) {
+			if (shouldFallbackApiV2ToV1(error)) {
+				info.ForceState = Number.NaN;
+				info.ModelStatus = Number.NaN;
+				info.Transaction = undefined;
+				info.HardwareMin3 = false;
+				const status = httpStatusOf(error);
+				const hint = describeApiHttpError(status, "v2") ?? String(error);
+				this.log.warn(`API V2 of charger ${this.wallboxLabel(iWB, true)}: ${hint} - falling back to API V1`);
+				return false;
+			}
+			await this.handleStatusReadFailure(iWB, error, "v2");
+			return false;
+		}
+	}
+
+	/**
 	 * Reads the status of a charger with the API it was detected with (see {@link detectApiMode}).
+	 *
+	 * - Chargers without API V1 (`ApiMode === "v2"`, e.g. go-e CORE / PRO): single API V2 poll.
+	 * - Gen 3+ chargers with API V2 available (`HardwareMin3 === true`): single API V2 poll via
+	 *   {@link Read_ChargerAPIV2Primary}, falling back to API V1 if API V2 is disabled/protected.
+	 * - Gen 1/2 chargers or chargers with API V2 disabled: API V1 poll only (probing API V2 once
+	 *   after recovering from an outage).
 	 *
 	 * @param iWB - Index of the wallbox in the configuration list (`wallBoxList`)
 	 * @param wasOnline - Reachability before this cycle; a charger that was unreachable is probed on API V2 once it is back
@@ -2186,6 +2257,13 @@ class go_e_charger extends utils.Adapter {
 		const info = this.wallboxInfoList[iWB];
 		if (info.ApiMode === "v2") {
 			await this.Read_ChargerAPIV2Only(iWB);
+			return;
+		}
+		if (info.HardwareMin3) {
+			const v2Ok = await this.Read_ChargerAPIV2Primary(iWB);
+			if (!v2Ok && !info.HardwareMin3) {
+				await this.Read_ChargerAPIV1(iWB);
+			}
 			return;
 		}
 		await this.Read_ChargerAPIV1(iWB);
@@ -2198,7 +2276,7 @@ class go_e_charger extends utils.Adapter {
 			}
 			return;
 		}
-		if (info.HardwareMin3 || wasOnline === false) {
+		if (wasOnline === false) {
 			await this.Read_ChargerAPIV2(iWB);
 		}
 	}

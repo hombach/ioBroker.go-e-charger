@@ -321,7 +321,7 @@ describe("diagnostic datapoints (#922)", () => {
 		});
 
 		it("the keys are added to the existing reads, no extra request", () => {
-			assert.deepEqual([...DIAGNOSTIC_V2_KEYS], ["err", "tma", "cus", "rssi"]);
+			assert.deepEqual([...DIAGNOSTIC_V2_KEYS], ["err", "tma", "cus", "rssi", "wst", "sse"]);
 			for (const key of DIAGNOSTIC_V2_ONLY_KEYS) {
 				assert.ok(API_V2_ONLY_STATUS_KEYS.includes(key), key);
 			}
@@ -332,9 +332,9 @@ describe("diagnostic datapoints (#922)", () => {
 				assert.ok(filter.includes(key), key);
 			}
 			assert.equal(new Set(API_V2_ONLY_STATUS_KEYS).size, API_V2_ONLY_STATUS_KEYS.length);
-			// the filter of the regular API V2 read (chargers with API V1) is built from the same list
-			assert.ok(mainSource.includes("DIAGNOSTIC_V2_KEYS.join"));
-			assert.equal((mainSource.match(/api\/status\?filter=/g) ?? []).length, 2);
+			// the filter of the regular API V2 read (gen 3+ chargers with API V1) is built from DIAGNOSTIC_V2_KEYS via apiV2StatusUrl
+			assert.ok(mainSource.includes("apiV2StatusUrl(ipAddress, info.ApiV2Unfiltered)"));
+			assert.equal((mainSource.match(/api\/status\?filter=/g) ?? []).length, 1);
 		});
 
 		it("is wired into both parsers and cannot fail a status read", () => {
@@ -343,7 +343,7 @@ describe("diagnostic datapoints (#922)", () => {
 			const publish = mainSource.slice(mainSource.indexOf("private async publishDiagnostics"));
 			const body = publish.slice(0, publish.indexOf("\n\t}\n"));
 			assert.ok(body.includes("try {") && body.includes("catch (error)"));
-			assert.ok(body.includes('phaseDetails: api === (info.ApiMode === "v2" ? "v2" : "v1")'));
+			assert.ok(body.includes('phaseDetails: api === (info.HardwareMin3 ? "v2" : "v1")'));
 			assert.ok(body.includes('includeError: api === "v2" || !info.HardwareMin3'));
 			// a live reset lets the next reading through
 			assert.ok(mainSource.includes("this.datapointWriter.forget(id);"));

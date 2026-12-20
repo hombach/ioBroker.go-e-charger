@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PHASE_SWITCH_MODE_CHARGER_AUTO = exports.API_V1_STATUS_KEYS = exports.MODEL_STATUS_ACCESS_CONTROL_WAIT = exports.API_DETECT_RETRY_CYCLES = exports.API_V2_ONLY_FILTER_KEYS = exports.RFID_V2_CARD_SLOT_KEYS = exports.API_V2_ONLY_STATUS_KEYS = exports.API_V2_PROBE_KEYS = exports.RFID_V2_FILTER_KEYS = exports.RFID_CARD_SLOTS = exports.LIVE_WALLBOX_STATES = exports.DEMAND_HEADROOM = exports.RECLAIM_DELAY_CYCLES = exports.DEMAND_DEADBAND = exports.MAX_AMP_TOTAL = exports.RELEASE_RETRY_INTERVAL = exports.RELEASE_RETRY_LIMIT = exports.CAR_STATE_FINISHED = exports.PHASE_MODE_AUTO = exports.FORCE_STATE_ON = exports.FORCE_STATE_OFF = exports.FORCE_STATE_NEUTRAL = exports.IDLE_CHARGE_POWER = exports.IDLE_RELEASE_DELAY_MS = exports.DEFAULT_PHASE_TOGGLE_WAIT_MS = exports.SUPPLY_LIMIT_IMPORT_CYCLES = exports.SUPPLY_LIMIT_RANGES = exports.DEFAULT_SUPPLY_LIMIT_RELAX_RATE = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD = exports.CURRENT_DEADBAND = exports.PHASE_SWITCH_HYSTERESIS = exports.PHASE_SWITCH_DOWN_DELAY_MS = exports.PHASE_SWITCH_UP_DELAY_MS = exports.PHASE_SWITCH_DELAY_CYCLES = exports.PHASE_VOLTAGE = exports.DEFAULT_MAXIMUM_BATTERY_BONUS = exports.DEFAULT_RESERVE_POWER = exports.SHUTDOWN_DELAY_CYCLES = exports.START_CHARGE_CURRENT = exports.MAX_CHARGE_CURRENT = exports.MIN_CHARGE_CURRENT = void 0;
+exports.PHASE_SWITCH_MODE_CHARGER_AUTO = exports.API_V1_STATUS_KEYS = exports.MODEL_STATUS_ACCESS_CONTROL_WAIT = exports.API_DETECT_RETRY_CYCLES = exports.API_V2_FILTER_KEYS = exports.API_V2_STATUS_KEYS = exports.API_V2_ONLY_FILTER_KEYS = exports.RFID_V2_CARD_SLOT_KEYS = exports.API_V2_ONLY_STATUS_KEYS = exports.API_V2_PROBE_KEYS = exports.RFID_V2_FILTER_KEYS = exports.RFID_CARD_SLOTS = exports.LIVE_WALLBOX_STATES = exports.DEMAND_HEADROOM = exports.RECLAIM_DELAY_CYCLES = exports.DEMAND_DEADBAND = exports.MAX_AMP_TOTAL = exports.RELEASE_RETRY_INTERVAL = exports.RELEASE_RETRY_LIMIT = exports.CAR_STATE_FINISHED = exports.PHASE_MODE_AUTO = exports.FORCE_STATE_ON = exports.FORCE_STATE_OFF = exports.FORCE_STATE_NEUTRAL = exports.IDLE_CHARGE_POWER = exports.IDLE_RELEASE_DELAY_MS = exports.DEFAULT_PHASE_TOGGLE_WAIT_MS = exports.SUPPLY_LIMIT_IMPORT_CYCLES = exports.SUPPLY_LIMIT_RANGES = exports.DEFAULT_SUPPLY_LIMIT_RELAX_RATE = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD = exports.CURRENT_DEADBAND = exports.PHASE_SWITCH_HYSTERESIS = exports.PHASE_SWITCH_DOWN_DELAY_MS = exports.PHASE_SWITCH_UP_DELAY_MS = exports.PHASE_SWITCH_DELAY_CYCLES = exports.PHASE_VOLTAGE = exports.DEFAULT_MAXIMUM_BATTERY_BONUS = exports.DEFAULT_RESERVE_POWER = exports.SHUTDOWN_DELAY_CYCLES = exports.START_CHARGE_CURRENT = exports.MAX_CHARGE_CURRENT = exports.MIN_CHARGE_CURRENT = void 0;
 exports.resolveWallboxCurrentLimits = resolveWallboxCurrentLimits;
 exports.evaluateBatteryAvailability = evaluateBatteryAvailability;
 exports.calculateAvailableSurplusPower = calculateAvailableSurplusPower;
@@ -57,7 +57,9 @@ exports.negatePowerValue = negatePowerValue;
 exports.parseRfidCardsV1 = parseRfidCardsV1;
 exports.parseRfidCardsV2 = parseRfidCardsV2;
 exports.rfidCardsFromV1 = rfidCardsFromV1;
+exports.apiV2StatusUrl = apiV2StatusUrl;
 exports.apiV2OnlyStatusUrl = apiV2OnlyStatusUrl;
+exports.shouldFallbackApiV2ToV1 = shouldFallbackApiV2ToV1;
 exports.retryApiV2Unfiltered = retryApiV2Unfiltered;
 exports.normalizeStatusV2 = normalizeStatusV2;
 exports.phaseFlagsFromV2 = phaseFlagsFromV2;
@@ -824,8 +826,41 @@ exports.API_V2_ONLY_STATUS_KEYS = [
 ];
 exports.RFID_V2_CARD_SLOT_KEYS = exports.RFID_V2_FILTER_KEYS.filter(key => key !== "cards");
 exports.API_V2_ONLY_FILTER_KEYS = [...exports.API_V2_ONLY_STATUS_KEYS, ...exports.RFID_V2_CARD_SLOT_KEYS];
+exports.API_V2_STATUS_KEYS = [
+    "alw",
+    "frc",
+    "modelStatus",
+    "mptwt",
+    "acu",
+    "eto",
+    "amp",
+    "rbc",
+    "rbt",
+    "car",
+    "pha",
+    "fwv",
+    "nrg",
+    "psm",
+    "typ",
+    "fhz",
+    "trx",
+    "ast",
+    "acs",
+    "ama",
+    "cbl",
+    "cll",
+    "mca",
+];
+exports.API_V2_FILTER_KEYS = [...exports.API_V2_STATUS_KEYS, ...exports.RFID_V2_FILTER_KEYS, ...datapoints_1.DIAGNOSTIC_V2_KEYS];
+function apiV2StatusUrl(ipAddress, unfiltered) {
+    return unfiltered ? `http://${ipAddress}/api/status` : `http://${ipAddress}/api/status?filter=${exports.API_V2_FILTER_KEYS.join(",")}`;
+}
 function apiV2OnlyStatusUrl(ipAddress, unfiltered) {
     return unfiltered ? `http://${ipAddress}/api/status` : `http://${ipAddress}/api/status?filter=${exports.API_V2_ONLY_FILTER_KEYS.join(",")}`;
+}
+function shouldFallbackApiV2ToV1(error) {
+    const status = httpStatusOf(error);
+    return status === 404 || status === 401 || status === 403;
 }
 function retryApiV2Unfiltered(error, unfiltered) {
     return !unfiltered && httpStatusOf(error) === 400;

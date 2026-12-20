@@ -38,11 +38,12 @@ export type StatusApi = "v1" | "v2";
 export const MAX_TEMPERATURE_SENSORS = 8;
 
 /**
- * API V2 keys the diagnostic datapoints need on top of what the regular API V2 read (of a charger that
- * also has API V1) requests already. They are added to the filter of that read, so no additional request
- * is made. A key a charger does not have is ignored by it and simply gives no datapoint.
+ * API V2 keys the diagnostic datapoints need on top of what the regular API V2 read (of a gen 3+ charger
+ * that also has API V1) requests already. Includes `wst` and `sse` so gen 3+ chargers do not need a
+ * separate API V1 `/status` poll to publish WiFi state and serial number. A key a charger does not have
+ * is ignored by it and simply gives no datapoint.
  */
-export const DIAGNOSTIC_V2_KEYS: readonly string[] = ["err", "tma", "cus", "rssi"];
+export const DIAGNOSTIC_V2_KEYS: readonly string[] = ["err", "tma", "cus", "rssi", "wst", "sse"];
 
 /**
  * API V2 keys of the diagnostic datapoints that are added to the read of a charger without API V1
