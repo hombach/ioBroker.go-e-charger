@@ -98,6 +98,14 @@ export interface IWallboxInfo {
 	 */
 	ChargePower: number;
 	/**
+	 * Mirrors `Wallbox_<n>.Power.ChargingAllowed` in memory so polling loops do not re-read it from js-controller
+	 */
+	ChargingAllowed: boolean;
+	/**
+	 * Mirrors `Wallbox_<n>.statistics.chargedEnergy` (lifetime kWh) in memory for global statistics
+	 */
+	ChargedEnergy: number;
+	/**
 	 * Manual 1-/3-phase request from `Settings.Charge3Phase`; drives ChargeNOW and ChargeManager
 	 * when automatic phase switching is off. Never written by the automatic switching.
 	 */

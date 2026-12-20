@@ -41,10 +41,8 @@ const axios_1 = __importDefault(require("axios"));
 const chargeManagerUtils_1 = require("./lib/chargeManagerUtils");
 const datapoints_1 = require("./lib/datapoints");
 const httpDebugLog_1 = require("./lib/httpDebugLog");
+const foreignStateCache_1 = require("./lib/foreignStateCache");
 const projectUtils_1 = require("./lib/projectUtils");
-const axiosInstance = axios_1.default.create({
-    timeout: 5000,
-});
 let minHomeBatVal = 87;
 let solarPower = 0;
 let houseConsumption = 0;
@@ -66,6 +64,12 @@ let supplyLimitOptions = null;
 let supplyLimitState = { limit: null, importCycles: 0 };
 class go_e_charger extends utils.Adapter {
     projectUtils = new projectUtils_1.ProjectUtils(this);
+    axiosInstance = axios_1.default.create({
+        timeout: 5000,
+    });
+    detachHttpDebugLog = null;
+    foreignStateCache = new foreignStateCache_1.ForeignStateCache(this);
+    rfidCardNames = new Map();
     datapointWriter = new datapoints_1.DatapointWriter({
         extendObject: (id, object) => this.extendObject(id, object),
         setState: (id, state) => this.setState(id, state),
@@ -86,7 +90,8 @@ class go_e_charger extends utils.Adapter {
         this.wallboxInfoList = [];
     }
     async onReady() {
-        (0, httpDebugLog_1.attachHttpDebugLog)(axiosInstance, message => this.log.debug(message));
+        this.detachHttpDebugLog?.();
+        this.detachHttpDebugLog = (0, httpDebugLog_1.attachHttpDebugLog)(this.axiosInstance, message => this.log.debug(message));
         if (!this.config.cycleTime) {
             this.log.warn(`Cycletime not configured or zero - will be set to 10 seconds`);
             this.config.cycleTime = 10000;
@@ -126,6 +131,7 @@ class go_e_charger extends utils.Adapter {
         chargeManagerBatterySocMaxAgeSeconds = this.validateBoundedIntConfig(this.config.batterySocMaxAgeSeconds, 0, 0, 86400, "batterySocMaxAgeSeconds");
         this.log.debug(`ChargeManager battery mode: ${chargeManagerBatteryMode}, SoC hysteresis: ${chargeManagerBatterySocHysteresis}%, max SoC age: ${chargeManagerBatterySocMaxAgeSeconds} s`);
         await this.setupGridMeterInput();
+        await this.setupForeignStateCache();
         const wallBoxList = Array.isArray(this.config.wallBoxList) ? this.config.wallBoxList : [];
         this.config.wallBoxList = wallBoxList;
         if (!wallBoxList.length) {
@@ -154,6 +160,8 @@ class go_e_charger extends utils.Adapter {
                 ChargeManager: false,
                 ChargeCurrent: 6,
                 ChargePower: 0,
+                ChargingAllowed: false,
+                ChargedEnergy: 0,
                 Charge3Phase: false,
                 ManagedCharge3Phase: false,
                 EnabledPhases: 0,
@@ -236,6 +244,11 @@ class go_e_charger extends utils.Adapter {
                             await this.Read_ChargerAPIV2(iWB);
                         }
                     }
+                    if (this.wallboxInfoList[iWB].Online === false) {
+                        this.wallboxInfoList[iWB].ChargingAllowed = (await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.ChargingAllowed`)) == true;
+                        this.wallboxInfoList[iWB].ChargedEnergy = Number(await this.projectUtils.getStateValue(`Wallbox_${iWB}.statistics.chargedEnergy`)) || 0;
+                        this.wallboxInfoList[iWB].ChargePower = Number(await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.Charge`)) || 0;
+                    }
                     this.log.info(`IP address of charger ${this.wallboxLabel(iWB)} found in config: ${wallBox.ipAddress}`);
                     await this.projectUtils.checkAndSetValueNumber(`Wallbox_${iWB}.Settings.ChargeCurrent`, this.wallboxInfoList[iWB].MinAmp, `charge current output`, "A", "level.current", true, true, true, this.wallboxInfoList[iWB].MinAmp, this.wallboxInfoList[iWB].MaxAmp, 1);
                 }
@@ -299,8 +312,12 @@ class go_e_charger extends utils.Adapter {
     }
     onStateChange(id, state) {
         try {
+            const handledByForeignCache = this.foreignStateCache.handleStateChange(id, state);
             if (gridPowerStateId && id === gridPowerStateId) {
                 this.updateGridMeterSample(state, "update");
+                return;
+            }
+            if (handledByForeignCache) {
                 return;
             }
             if (state) {
@@ -433,6 +450,14 @@ class go_e_charger extends utils.Adapter {
                 this.clearTimeout(this.stateMachineTimeout);
                 this.stateMachineTimeout = undefined;
             }
+            this.detachHttpDebugLog?.();
+            this.detachHttpDebugLog = null;
+            this.foreignStateCache.dispose();
+            if (gridPowerStateId) {
+                this.unsubscribeForeignStates(gridPowerStateId);
+                gridPowerStateId = "";
+            }
+            this.rfidCardNames.clear();
             this.log.info(`Adapter go-eCharger cleaned up everything...`);
             for (const [iWB] of this.config.wallBoxList.entries()) {
                 void this.setState(`Wallbox_${iWB}.info.connection`, { val: false, ack: true });
@@ -546,7 +571,7 @@ class go_e_charger extends utils.Adapter {
                     await this.endChargeNowWhenDone(iWB);
                 }
             }
-            const chargePlans = await this.planChargeManagerCycle();
+            const chargePlans = this.planChargeManagerCycle();
             const budgetActive = maxAmpTotal > 0;
             const budgetAllocations = budgetActive ? this.planTotalCurrentBudget(chargePlans) : [];
             const applyOrder = [...this.config.wallBoxList.keys()];
@@ -616,7 +641,7 @@ class go_e_charger extends utils.Adapter {
                         this.wallboxInfoList[iWB].DelayOff = plan.decision.nextState.shutdownDelay;
                         this.resetIdleRelease(iWB);
                         await this.setChargeState(iWB, `ChargeManager waiting for vehicle`);
-                        if ((await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.ChargingAllowed`)) == true || info.ReleasedByAdapter) {
+                        if (info.ChargingAllowed || info.ReleasedByAdapter) {
                             await this.Charge_Config("0", this.wallboxInfoList[iWB].MinAmp, `No vehicle connected`, iWB);
                         }
                     }
@@ -672,7 +697,7 @@ class go_e_charger extends utils.Adapter {
                 }
                 else {
                     await this.setChargeState(iWB, `ChargeNOW and ChargeManager are both switched off`);
-                    if ((0, chargeManagerUtils_1.withdrawReleaseWithModesOff)(await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.ChargingAllowed`), info.ReleasedByAdapter)) {
+                    if ((0, chargeManagerUtils_1.withdrawReleaseWithModesOff)(info.ChargingAllowed, info.ReleasedByAdapter)) {
                         this.wallboxInfoList[iWB].SetAmp = 0;
                         await this.Charge_Config("0", this.wallboxInfoList[iWB].MinAmp, `Deactivate go-eCharger`, iWB);
                     }
@@ -681,8 +706,8 @@ class go_e_charger extends utils.Adapter {
                         this.wallboxInfoList[iWB].ReleaseRejects = 0;
                     }
                 }
-                totalChargeEnergy += Number(await this.projectUtils.getStateValue(`Wallbox_${iWB}.statistics.chargedEnergy`)) || 0;
-                totalChargePower += Number(await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.Charge`)) || 0;
+                totalChargeEnergy += Number(info.ChargedEnergy) || 0;
+                totalChargePower += Number(info.ChargePower) || 0;
             }
             await this.projectUtils.checkAndSetValueNumber(`statisticsGlobal.chargedEnergy`, totalChargeEnergy, `Totally charged sum of all go-e in lifetime`, "kWh", "value.energy.consumed");
             await this.projectUtils.checkAndSetValueNumber(`statisticsGlobal.chargePower`, totalChargePower, `Current charging power sum of all chargers`, "W", "value.power");
@@ -703,6 +728,7 @@ class go_e_charger extends utils.Adapter {
             this.log.warn(`Grid meter mode selected, but no grid power object ID configured; using PV generation and house consumption`);
         }
         chargeManagerGridMode = resolution.mode;
+        gridPowerStateId = "";
         supplyLimitOptions = null;
         if (chargeManagerGridMode !== "gridMeter") {
             this.log.debug(`ChargeManager surplus input: PV generation and house consumption`);
@@ -751,6 +777,17 @@ class go_e_charger extends utils.Adapter {
         catch (error) {
             this.log.error(`Error setting up grid power object ${gridPowerStateId}: ${String(error)}`);
         }
+    }
+    async setupForeignStateCache() {
+        const foreignIds = [];
+        if (chargeManagerGridMode !== "gridMeter") {
+            foreignIds.push(this.config.stateHomeSolarPower, this.config.stateHomePowerConsumption);
+        }
+        if (chargeManagerBatteryMode !== "disabled") {
+            foreignIds.push(this.config.stateHomeBatSoc);
+        }
+        const alreadySubscribed = gridPowerStateId ? new Set([gridPowerStateId]) : undefined;
+        await this.foreignStateCache.init(foreignIds, alreadySubscribed);
     }
     updateGridMeterSample(state, source) {
         const update = (0, chargeManagerUtils_1.acceptGridMeterState)(state, gridMeterOptions);
@@ -886,7 +923,7 @@ class go_e_charger extends utils.Adapter {
         this.wallboxInfoList[iWB].DelayOff = 0;
         this.resetIdleRelease(iWB);
         await this.setChargeState(iWB, reason);
-        if ((await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.ChargingAllowed`)) == true) {
+        if (this.wallboxInfoList[iWB].ChargingAllowed) {
             await this.Charge_Config("0", this.wallboxInfoList[iWB].MinAmp, reason, iWB);
         }
     }
@@ -906,7 +943,7 @@ class go_e_charger extends utils.Adapter {
         return Math.min(Math.max(chargeManagerMinCurrent, this.wallboxInfoList[iWB].MinAmp), this.wallboxInfoList[iWB].MaxAmp);
     }
     async Read_ChargerAPIV1(iWB) {
-        await axiosInstance
+        await this.axiosInstance
             .get(`http://${this.config.wallBoxList[iWB].ipAddress}/status`, { transformResponse: r => r })
             .then(async (response) => {
             const result = JSON.parse(response.data);
@@ -1023,9 +1060,11 @@ class go_e_charger extends utils.Adapter {
         }
         switch (status.alw) {
             case "0":
+                this.wallboxInfoList[iWB].ChargingAllowed = false;
                 await this.projectUtils.checkAndSetValueBoolean(`${basePath}.Power.ChargingAllowed`, false, `Charging allowed`, "indicator");
                 break;
             case "1":
+                this.wallboxInfoList[iWB].ChargingAllowed = true;
                 await this.projectUtils.checkAndSetValueBoolean(`${basePath}.Power.ChargingAllowed`, true, `Charging allowed`, "indicator");
                 break;
         }
@@ -1033,7 +1072,8 @@ class go_e_charger extends utils.Adapter {
         this.wallboxInfoList[iWB].ActivePhases = (0, chargeManagerUtils_1.activePhasesFromFlags)(status.pha);
         void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.GridPhases`, this.wallboxInfoList[iWB].GridPhases, `No of available grid phases`, "phase", "value");
         this.setWallboxHardwareLimits(iWB, this.combineHardwareMax(Number(status.ama), Number(status.cbl)), 0, basePath);
-        void this.projectUtils.checkAndSetValueNumber(`${basePath}.statistics.chargedEnergy`, status.eto / 10, `Totally charged in wallbox lifetime`, "kWh", "value.energy.consumed");
+        this.wallboxInfoList[iWB].ChargedEnergy = status.eto / 10;
+        void this.projectUtils.checkAndSetValueNumber(`${basePath}.statistics.chargedEnergy`, this.wallboxInfoList[iWB].ChargedEnergy, `Totally charged in wallbox lifetime`, "kWh", "value.energy.consumed");
         this.wallboxInfoList[iWB].ChargePower = (0, chargeManagerUtils_1.chargePowerFromStatusV1)(status.nrg);
         void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.Charge`, this.wallboxInfoList[iWB].ChargePower, `actual charging-power`, "W", "value.power");
         const measuredMaxPhaseCurrent = Math.max(...status.nrg.slice(4, 7)) / 10;
@@ -1064,7 +1104,14 @@ class go_e_charger extends utils.Adapter {
         await this.projectUtils.checkAndSetValueNumber(`${basePath}.info.unlockedByRFIDNo`, cardNo, `Number of current session RFID chip`);
         let cardName = "";
         if (cardNo > 0) {
-            cardName = (await this.projectUtils.getStateValue(`${basePath}.statistics.RFID${cardNo}.cardName`)) || "";
+            const cacheKey = `${basePath}.RFID${cardNo}`;
+            if (this.rfidCardNames.has(cacheKey)) {
+                cardName = this.rfidCardNames.get(cacheKey) || "";
+            }
+            else {
+                cardName = (await this.projectUtils.getStateValue(`${basePath}.statistics.RFID${cardNo}.cardName`)) || "";
+                this.rfidCardNames.set(cacheKey, cardName);
+            }
         }
         await this.projectUtils.checkAndSetValue(`${basePath}.info.unlockedByRFIDName`, cardName, `Name of current session RFID chip`, "text");
     }
@@ -1077,12 +1124,13 @@ class go_e_charger extends utils.Adapter {
                 await this.projectUtils.checkAndSetValue(`${channelPath}.cardId`, card.cardId, `RFID Card ID ${card.cardNumber}`);
             }
             if (card.name !== undefined) {
+                this.rfidCardNames.set(`${basePath}.RFID${card.cardNumber}`, card.name);
                 await this.projectUtils.checkAndSetValue(`${channelPath}.cardName`, card.name, `RFID Card Name ${card.cardNumber}`);
             }
         }
     }
     async Read_ChargerAPIV2(iWB) {
-        await axiosInstance
+        await this.axiosInstance
             .get(`http://${this.config.wallBoxList[iWB].ipAddress}/api/status?filter=alw,frc,modelStatus,mptwt,acu,eto,amp,rbc,rbt,car,pha,fwv,nrg,psm,typ,fhz,trx,ast,ama,cbl,mca,${chargeManagerUtils_1.RFID_V2_FILTER_KEYS.join(",")},${datapoints_1.DIAGNOSTIC_V2_KEYS.join(",")}`, {
             transformResponse: r => r,
         })
@@ -1189,7 +1237,9 @@ class go_e_charger extends utils.Adapter {
         const ipAddress = this.config.wallBoxList[iWB].ipAddress;
         info.ApiDetectCountdown = chargeManagerUtils_1.API_DETECT_RETRY_CYCLES;
         try {
-            const response = await axiosInstance.get(`http://${ipAddress}/api/status?filter=${chargeManagerUtils_1.API_V2_PROBE_KEYS.join(",")}`, { transformResponse: r => r });
+            const response = await this.axiosInstance.get(`http://${ipAddress}/api/status?filter=${chargeManagerUtils_1.API_V2_PROBE_KEYS.join(",")}`, {
+                transformResponse: r => r,
+            });
             JSON.parse(response.data);
         }
         catch (error) {
@@ -1205,7 +1255,7 @@ class go_e_charger extends utils.Adapter {
         let v1Error;
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
-                const response = await axiosInstance.get(`http://${ipAddress}/status`, { transformResponse: r => r });
+                const response = await this.axiosInstance.get(`http://${ipAddress}/status`, { transformResponse: r => r });
                 if (!(0, chargeManagerUtils_1.isStatusV1Answer)(response.data)) {
                     throw new Error(`no API V1 status: ${JSON.stringify(String(response.data).slice(0, 80))}`);
                 }
@@ -1230,13 +1280,13 @@ class go_e_charger extends utils.Adapter {
         try {
             let response;
             try {
-                response = await axiosInstance.get((0, chargeManagerUtils_1.apiV2OnlyStatusUrl)(ipAddress, info.ApiV2Unfiltered), { transformResponse: r => r });
+                response = await this.axiosInstance.get((0, chargeManagerUtils_1.apiV2OnlyStatusUrl)(ipAddress, info.ApiV2Unfiltered), { transformResponse: r => r });
             }
             catch (error) {
                 if (!(0, chargeManagerUtils_1.retryApiV2Unfiltered)(error, info.ApiV2Unfiltered)) {
                     throw error;
                 }
-                response = await axiosInstance.get((0, chargeManagerUtils_1.apiV2OnlyStatusUrl)(ipAddress, true), { transformResponse: r => r });
+                response = await this.axiosInstance.get((0, chargeManagerUtils_1.apiV2OnlyStatusUrl)(ipAddress, true), { transformResponse: r => r });
                 JSON.parse(response.data);
                 info.ApiV2Unfiltered = true;
                 this.log.info(`Charger ${this.wallboxLabel(iWB, true)} refuses the filtered HTTP API v2 status (HTTP 400) but answers the full status - reading it without filter from now on`);
@@ -1287,7 +1337,7 @@ class go_e_charger extends utils.Adapter {
             this.log.debug(`Charger ${this.wallboxLabel(iWB)}: phase switch to PSM=${psm} waits for the charge release`);
             return;
         }
-        await axiosInstance
+        await this.axiosInstance
             .get(`http://${this.config.wallBoxList[iWB].ipAddress}/api/set?psm=${psm}`, { transformResponse: r => r })
             .then(response => {
             if ((0, chargeManagerUtils_1.phaseSwitchStartsWait)(this.wallboxInfoList[iWB].CarState)) {
@@ -1350,7 +1400,7 @@ class go_e_charger extends utils.Adapter {
                 await this.writeApiV2(iWB, authorize);
             }
             try {
-                const response = await axiosInstance.get(v2Write
+                const response = await this.axiosInstance.get(v2Write
                     ? `http://${this.config.wallBoxList[iWB].ipAddress}/api/set?${written}`
                     : `http://${this.config.wallBoxList[iWB].ipAddress}/mqtt?payload=${written}`, { transformResponse: r => r });
                 this.log.debug(`Sent to charger ${this.wallboxLabel(iWB)}: ${written}`);
@@ -1365,6 +1415,7 @@ class go_e_charger extends utils.Adapter {
                     this.wallboxInfoList[iWB].RequestedAllow = command.value;
                     this.wallboxInfoList[iWB].Reported.alw = command.value;
                     releaseSent = command.value === 1;
+                    this.wallboxInfoList[iWB].ChargingAllowed = command.value === 1;
                     await this.projectUtils.checkAndSetValueBoolean(`${basePath}.Power.ChargingAllowed`, command.value === 1, `Charging allowed`, `indicator`);
                 }
                 else {
@@ -1395,7 +1446,7 @@ class go_e_charger extends utils.Adapter {
     async writeApiV2(iWB, write) {
         const written = `${write.key}=${write.value}`;
         try {
-            const response = await axiosInstance.get(`http://${this.config.wallBoxList[iWB].ipAddress}/api/set?${written}`, { transformResponse: r => r });
+            const response = await this.axiosInstance.get(`http://${this.config.wallBoxList[iWB].ipAddress}/api/set?${written}`, { transformResponse: r => r });
             const rejection = (0, chargeManagerUtils_1.apiV2WriteRejection)(response.data, write.key);
             if (rejection !== null) {
                 this.log.warn(`Charger ${this.wallboxLabel(iWB, true)} rejected ${written}: ${rejection}`);
@@ -1412,7 +1463,7 @@ class go_e_charger extends utils.Adapter {
             return false;
         }
     }
-    async planChargeManagerCycle() {
+    planChargeManagerCycle() {
         const plans = new Array(this.config.wallBoxList.length).fill(undefined);
         const candidates = [...this.config.wallBoxList.keys()].filter(iWB => this.wallboxInfoList[iWB].ChargeManager && !this.wallboxInfoList[iWB].ChargeNOW && this.wallboxInfoList[iWB].Online !== false);
         if (!candidates.length) {
@@ -1428,19 +1479,20 @@ class go_e_charger extends utils.Adapter {
             ({ solarPower, houseConsumption, subtractChargerPower } = (0, chargeManagerUtils_1.surplusInputsFromGridMeter)(gridPower));
         }
         else {
-            solarPower = (0, chargeManagerUtils_1.negatePowerValue)(await this.projectUtils.asyncGetForeignStateVal(this.config.stateHomeSolarPower), !!this.config.solarPowerNegate);
+            const rawSolarPower = this.foreignStateCache.getValue(this.config.stateHomeSolarPower);
+            solarPower = (0, chargeManagerUtils_1.negatePowerValue)(typeof rawSolarPower === "number" ? rawSolarPower : Number.NaN, !!this.config.solarPowerNegate);
             this.log.debug(`Got external state of solar power: ${solarPower} W${this.config.solarPowerNegate ? " (negated)" : ""}`);
-            houseConsumption = (0, chargeManagerUtils_1.negatePowerValue)(await this.projectUtils.asyncGetForeignStateVal(this.config.stateHomePowerConsumption), !!this.config.homePowerConsumptionNegate);
+            const rawHouseConsumption = this.foreignStateCache.getValue(this.config.stateHomePowerConsumption);
+            houseConsumption = (0, chargeManagerUtils_1.negatePowerValue)(typeof rawHouseConsumption === "number" ? rawHouseConsumption : Number.NaN, !!this.config.homePowerConsumptionNegate);
             this.log.debug(`Got external state of house power consumption: ${houseConsumption} W${this.config.homePowerConsumptionNegate ? " (negated)" : ""}`);
         }
-        const batteryState = chargeManagerBatteryMode === "disabled" ? null : await this.projectUtils.asyncGetForeignState(this.config.stateHomeBatSoc);
+        const batteryState = chargeManagerBatteryMode === "disabled" ? null : this.foreignStateCache.getState(this.config.stateHomeBatSoc);
         const batterySocAgeMs = batteryState ? Date.now() - batteryState.ts : null;
         let batterySoc = null;
         const participants = [];
         const served = [];
         let fleetChargePower = 0;
         for (const iWB of candidates) {
-            this.wallboxInfoList[iWB].ChargePower = await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.Charge`);
             if (!this.wallboxInfoList[iWB].ChargeManagerRunning) {
                 const seed = (0, chargeManagerUtils_1.seedChargeManagerState)(this.wallboxInfoList[iWB].Reported.alw, this.wallboxInfoList[iWB].Reported.amp, this.chargeManagerMinimum(iWB), this.wallboxInfoList[iWB].MaxAmp);
                 this.wallboxInfoList[iWB].SetAmp = seed.currentAmp;
@@ -1625,7 +1677,7 @@ class go_e_charger extends utils.Adapter {
         this.log.debug(`ZielAmpere: ${this.wallboxInfoList[iWB].SetAmp} A; Solar: ${solarPower} W; House: ${houseConsumption} W; Charger: ${this.wallboxInfoList[iWB].ChargePower} W`);
         if (this.config.wallBoxList[iWB].stopWhenCarIdle) {
             const idle = (0, chargeManagerUtils_1.decideIdleRelease)({
-                releaseActive: (await this.projectUtils.getStateValue(`Wallbox_${iWB}.Power.ChargingAllowed`)) == true,
+                releaseActive: this.wallboxInfoList[iWB].ChargingAllowed,
                 carState: this.wallboxInfoList[iWB].CarState,
                 chargePower: Number(this.wallboxInfoList[iWB].ChargePower),
                 controllerAction: decision.action,

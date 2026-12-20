@@ -2931,8 +2931,63 @@ describe("ChargeManager safety helpers", () => {
 				'HTTP 400 in 25 ms: http://192.0.2.10/status - answer (48 chars): "The WebSocket handshake Upgrade field is missing"',
 			]);
 			const source = readFileSync(join(__dirname, "main.ts"), "utf8");
-			assert.ok(source.includes("attachHttpDebugLog(axiosInstance, message => this.log.debug(message))"), "attached to the adapter's axios instance");
+			assert.ok(
+				source.includes("attachHttpDebugLog(this.axiosInstance, message => this.log.debug(message))"),
+				"attached to the adapter's per-instance axios client",
+			);
+			assert.ok(!/^const axiosInstance =/m.test(source), "no module-level singleton axiosInstance");
+			assert.ok(source.includes("this.detachHttpDebugLog?.()"), "detaches interceptors on re-attach and unload");
 			assert.ok(!/log\.debug\([^)]*\$\{response\.data\}/.test(source), "no successful body in the debug log");
+		});
+
+		it("detaches interceptors cleanly and isolates separate axios instances (no compact-mode leak)", async () => {
+			let clock = 1000;
+			const adapter: AxiosAdapter = config => {
+				clock += 10;
+				return Promise.resolve({ status: 200, statusText: "OK", headers: {}, config, data: "{}" } as AxiosResponse);
+			};
+
+			// Separate instances (simulating two compact-mode adapter instances) do not share interceptors
+			const linesA: string[] = [];
+			const linesB: string[] = [];
+			const instanceA = axios.create({ adapter, timeout: 5000 });
+			const instanceB = axios.create({ adapter, timeout: 5000 });
+			const detachA = attachHttpDebugLog(
+				instanceA,
+				msg => linesA.push(msg),
+				() => clock,
+			);
+			const detachB = attachHttpDebugLog(
+				instanceB,
+				msg => linesB.push(msg),
+				() => clock,
+			);
+
+			await instanceA.get("http://192.0.2.10/status");
+			assert.equal(linesA.length, 2, "instance A logs request + response once");
+			assert.equal(linesB.length, 0, "instance B receives nothing from instance A");
+
+			await instanceB.get("http://192.0.2.11/status");
+			assert.equal(linesB.length, 2, "instance B logs request + response once");
+			assert.equal(linesA.length, 2, "instance A receives nothing from instance B");
+
+			// Detaching ejects both request and response interceptors so restarts never accumulate handlers
+			detachA();
+			linesA.length = 0;
+			await instanceA.get("http://192.0.2.10/status");
+			assert.equal(linesA.length, 0, "detached instance logs nothing");
+
+			// Re-attaching after detach logs exactly once per request (no duplicates)
+			const detachA2 = attachHttpDebugLog(
+				instanceA,
+				msg => linesA.push(msg),
+				() => clock,
+			);
+			await instanceA.get("http://192.0.2.10/status");
+			assert.equal(linesA.length, 2, "re-attached instance logs exactly once per request");
+
+			detachA2();
+			detachB();
 		});
 	});
 
