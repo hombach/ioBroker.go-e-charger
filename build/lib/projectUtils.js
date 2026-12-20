@@ -1,10 +1,59 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ProjectUtils = void 0;
+exports.ProjectUtils = exports.KNOWN_OBJECTS_TTL_MS = void 0;
+exports.KNOWN_OBJECTS_TTL_MS = 3_600_000;
+const knownObjects = new WeakMap();
 class ProjectUtils {
     adapter;
     constructor(adapter) {
         this.adapter = adapter;
+    }
+    cacheEntry() {
+        let entry = knownObjects.get(this.adapter);
+        if (!entry || Date.now() - entry.since > exports.KNOWN_OBJECTS_TTL_MS) {
+            entry = { ids: new Set(), values: new Map(), since: Date.now() };
+            knownObjects.set(this.adapter, entry);
+        }
+        return entry;
+    }
+    knownObjectIds() {
+        return this.cacheEntry().ids;
+    }
+    async ensureObject(id, obj, forceMode = false) {
+        const ids = this.knownObjectIds();
+        if (forceMode) {
+            await this.adapter.extendObject(id, obj);
+        }
+        else if (!ids.has(id)) {
+            await this.adapter.setObjectNotExistsAsync(id, obj);
+        }
+        ids.add(id);
+    }
+    async writeValue(id, value, writeable) {
+        const values = this.cacheEntry().values;
+        if (!writeable && values.has(id) && Object.is(values.get(id), value)) {
+            return;
+        }
+        await this.adapter.setState(id, { val: value, ack: true });
+        if (writeable) {
+            values.delete(id);
+        }
+        else {
+            values.set(id, value);
+        }
+    }
+    forgetValue(idOrPrefix) {
+        const values = this.cacheEntry().values;
+        if (idOrPrefix.endsWith(".")) {
+            for (const id of [...values.keys()]) {
+                if (id.startsWith(idOrPrefix)) {
+                    values.delete(id);
+                }
+            }
+        }
+        else {
+            values.delete(idOrPrefix);
+        }
     }
     sanitizeIdSegment(text) {
         return text.replace(this.adapter.FORBIDDEN_CHARS, "_").trim();
@@ -35,11 +84,16 @@ class ProjectUtils {
         }
     }
     async verifyStateAvailable(stateName) {
+        const ids = this.knownObjectIds();
+        if (ids.has(stateName)) {
+            return true;
+        }
         const stateObject = await this.adapter.getObjectAsync(stateName);
         if (!stateObject) {
             this.adapter.log.debug(`[verifyStateAvailable](${stateName}): State does not exist.`);
             return false;
         }
+        ids.add(stateName);
         return true;
     }
     async asyncGetForeignStateVal(stateName) {
@@ -75,14 +129,25 @@ class ProjectUtils {
         }
     }
     isLikeEmpty(inputVar) {
-        if (typeof inputVar !== "undefined" && inputVar !== null) {
-            const sTemp = JSON.stringify(inputVar).replace(/[\s"'[\]{}]/g, "");
-            if (sTemp !== "") {
-                return false;
-            }
+        if (inputVar === undefined || inputVar === null) {
             return true;
         }
-        return true;
+        switch (typeof inputVar) {
+            case "string":
+                return isEmptyText(inputVar);
+            case "object":
+                if (Array.isArray(inputVar)) {
+                    return inputVar.every(item => this.isLikeEmpty(item));
+                }
+                for (const key in inputVar) {
+                    if (Object.prototype.hasOwnProperty.call(inputVar, key) && !isEmptyText(key)) {
+                        return false;
+                    }
+                }
+                return true;
+            default:
+                return false;
+        }
     }
     async checkAndSetValue(stateName, value, description = "-", role = "text", writeable = false, dontUpdate = false, forceMode = false) {
         if (value?.trim()?.length) {
@@ -94,11 +159,9 @@ class ProjectUtils {
                 read: true,
                 write: writeable,
             };
-            await (forceMode
-                ? this.adapter.extendObject(stateName, { type: "state", common: commonObj, native: {} })
-                : this.adapter.setObjectNotExistsAsync(stateName, { type: "state", common: commonObj, native: {} }));
+            await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
             if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-                await this.adapter.setState(stateName, { val: value, ack: true });
+                await this.writeValue(stateName, value, writeable);
             }
         }
     }
@@ -116,11 +179,9 @@ class ProjectUtils {
                 ...(max != null ? { max } : {}),
                 ...(step != null ? { step } : {}),
             };
-            await (forceMode
-                ? this.adapter.extendObject(stateName, { type: "state", common: commonObj, native: {} })
-                : this.adapter.setObjectNotExistsAsync(stateName, { type: "state", common: commonObj, native: {} }));
+            await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
             if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-                await this.adapter.setState(stateName, { val: value, ack: true });
+                await this.writeValue(stateName, value, writeable);
             }
         }
     }
@@ -134,11 +195,9 @@ class ProjectUtils {
                 read: true,
                 write: writeable,
             };
-            await (forceMode
-                ? this.adapter.extendObject(stateName, { type: "state", common: commonObj, native: {} })
-                : this.adapter.setObjectNotExistsAsync(stateName, { type: "state", common: commonObj, native: {} }));
+            await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
             if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-                await this.adapter.setState(stateName, { val: value, ack: true });
+                await this.writeValue(stateName, value, writeable);
             }
         }
     }
@@ -229,4 +288,13 @@ class ProjectUtils {
     }
 }
 exports.ProjectUtils = ProjectUtils;
+function isEmptyText(text) {
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (!(c === '"' || c === "'" || c === "[" || c === "]" || c === "{" || c === "}" || c.trim() === "")) {
+            return false;
+        }
+    }
+    return true;
+}
 //# sourceMappingURL=projectUtils.js.map

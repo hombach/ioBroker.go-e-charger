@@ -1526,6 +1526,7 @@ class go_e_charger extends utils.Adapter {
 				await this.setState(id, { val: null, ack: true });
 				// the next reading is written even if it equals the last one before the outage
 				this.datapointWriter.forget(id);
+				this.projectUtils.forgetValue(id);
 			}
 		}
 	}
