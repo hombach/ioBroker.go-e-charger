@@ -3255,11 +3255,23 @@ describe("Settings.ChargeCurrent across an adapter restart", () => {
 
 	it("keeps a stored charge current, including values outside the current range", async () => {
 		// the range is applied where ChargeNOW uses the value, so a stored 0 or 32 is clamped there
-		for (const val of [16, 6, 0, 32, null]) {
+		for (const val of [16, 6, 0, 32]) {
 			const { adapter, writes } = fakeAdapter(state(val));
 			await create(adapter);
 			assert.deepEqual(writes, [], `stored ${val}`);
 		}
+	});
+
+	it("seeds the start value when the stored state has no value (null)", async () => {
+		const { adapter, writes } = fakeAdapter(state(null));
+		await create(adapter);
+		assert.deepEqual(writes, [{ val: 6, ack: true }]);
+	});
+
+	it("acknowledges an unconfirmed stored charge current without changing it", async () => {
+		const { adapter, writes } = fakeAdapter({ ...state(16), ack: false });
+		await create(adapter);
+		assert.deepEqual(writes, [{ val: 16, ack: true }]);
 	});
 
 	it("writes the start value only when there is no stored state", async () => {

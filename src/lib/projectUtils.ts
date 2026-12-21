@@ -338,6 +338,39 @@ export class ProjectUtils {
 	 * @param writeable - Whether the state is writeable by users.
 	 * @returns Resolves when the value is written (or skipped).
 	 */
+	/**
+	 * Writes a checkAndSet* value, or with dontUpdate only seeds / confirms an existing state:
+	 * - missing state, val null/undefined or a value of the wrong type: write the default value (ack=true)
+	 * - valid value with ack=false (e.g. written while the adapter was stopped): confirm that value (ack=true)
+	 * - valid value with ack=true: no write
+	 *
+	 * @param stateName - Relative state ID.
+	 * @param value - Value (default with dontUpdate) to write.
+	 * @param writeable - Whether the state is writeable.
+	 * @param dontUpdate - Keep an existing valid state value.
+	 * @param type - Expected value type of the state.
+	 */
+	private async writeOrConfirm(
+		stateName: string,
+		value: ioBroker.StateValue,
+		writeable: boolean,
+		dontUpdate: boolean,
+		type: "string" | "number" | "boolean",
+	): Promise<void> {
+		if (!dontUpdate) {
+			await this.writeValue(stateName, value, writeable);
+			return;
+		}
+		const existing = await this.adapter.getStateAsync(stateName);
+		const val = existing?.val;
+		const valid = val !== null && val !== undefined && typeof val === type && !(type === "number" && Number.isNaN(val));
+		if (!existing || !valid) {
+			await this.writeValue(stateName, value, writeable);
+		} else if (!existing.ack) {
+			await this.writeValue(stateName, val, writeable);
+		}
+	}
+
 	private async writeValue(id: string, value: ioBroker.StateValue, writeable: boolean): Promise<void> {
 		const values = this.cacheEntry().values;
 		if (!writeable && values.has(id) && Object.is(values.get(id), value)) {
@@ -552,9 +585,7 @@ export class ProjectUtils {
 			// (e.g. history/logging settings) on the state are preserved across restarts (see #927 / S5054).
 			await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
 
-			if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-				await this.writeValue(stateName, value, writeable);
-			}
+			await this.writeOrConfirm(stateName, value, writeable, dontUpdate, "string");
 		}
 	}
 
@@ -606,9 +637,7 @@ export class ProjectUtils {
 			// (e.g. history/logging settings) on the state are preserved across restarts (see #927 / S5054).
 			await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
 
-			if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-				await this.writeValue(stateName, value, writeable);
-			}
+			await this.writeOrConfirm(stateName, value, writeable, dontUpdate, "number");
 		}
 	}
 
@@ -647,9 +676,7 @@ export class ProjectUtils {
 			// (e.g. history/logging settings) on the state are preserved across restarts (see #927 / S5054).
 			await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
 
-			if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-				await this.writeValue(stateName, value, writeable);
-			}
+			await this.writeOrConfirm(stateName, value, writeable, dontUpdate, "boolean");
 		}
 	}
 
