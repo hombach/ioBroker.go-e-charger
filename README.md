@@ -323,6 +323,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
 ### **WORK IN PROGRESS**
 
 - (HombachC) less HTTP traffic and CPU load: gen 3+ chargers with HTTP API v2 enabled are now polled in a single `/api/status` request per cycle instead of polling both API v1 (`/status`) and API v2 (`/api/status`), while preserving automatic API v1 fallback for gen 1/2 or when API v2 is disabled
+- (HombachC) fixed writable settings (e.g. Settings.Charge3Phase) staying unacknowledged after a restart when never changed; startup now confirms or seeds them with ack=true
 - (HombachC) less memory and database load: per-instance HTTP client with interceptor cleanup on unload (fixes compact-mode leak), and periodic ChargeManager/statistics polling now reads subscribed foreign states and own wallbox metrics from memory instead of querying js-controller every cycle
 - (HombachC) less CPU and database load: states are created only once (object cache) and read-only states are only written when their value changes; faster empty check for state reads
 - (HombachC) updated dependencies

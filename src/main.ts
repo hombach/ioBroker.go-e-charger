@@ -409,7 +409,6 @@ class go_e_charger extends utils.Adapter {
 					this.wallboxInfoList[iWB].MaxAmp,
 					1,
 				);
-				this.wallboxInfoList[iWB].Charge3Phase = await this.projectUtils.getStateValue(`Wallbox_${iWB}.Settings.Charge3Phase`); // Get enable of 3 phases for charging override
 				await this.projectUtils.checkAndSetValueBoolean(
 					`Wallbox_${iWB}.Settings.Charge3Phase`,
 					false,
