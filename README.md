@@ -327,6 +327,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
 - (HombachC) less memory and database load: per-instance HTTP client with interceptor cleanup on unload (fixes compact-mode leak), and periodic ChargeManager/statistics polling now reads subscribed foreign states and own wallbox metrics from memory instead of querying js-controller every cycle
 - (HombachC) less CPU and database load: states are created only once (object cache) and read-only states are only written when their value changes; faster empty check for state reads
 - (HombachC) updated dependencies
+- (HombachC) updated iobroker/adapter-core to 3.5.0
 
 ### 1.13.0 (2026-12-14)
 
