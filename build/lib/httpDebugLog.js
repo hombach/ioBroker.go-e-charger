@@ -40,17 +40,21 @@ function attachHttpDebugLog(instance, debug, now = Date.now) {
         const start = config ? started.get(config) : undefined;
         return start === undefined ? Number.NaN : now() - start;
     };
-    instance.interceptors.request.use((config) => {
+    const requestInterceptorId = instance.interceptors.request.use((config) => {
         started.set(config, now());
         debug(httpRequestLine(config.method, instance.getUri(config)));
         return config;
     });
-    instance.interceptors.response.use((response) => {
+    const responseInterceptorId = instance.interceptors.response.use((response) => {
         debug(httpResponseLine(instance.getUri(response.config), response.status, elapsed(response.config), response.data));
         return response;
     }, (error) => {
         debug(httpFailureLine(error.config ? instance.getUri(error.config) : undefined, error, elapsed(error.config)));
         return Promise.reject(error);
     });
+    return () => {
+        instance.interceptors.request.eject(requestInterceptorId);
+        instance.interceptors.response.eject(responseInterceptorId);
+    };
 }
 //# sourceMappingURL=httpDebugLog.js.map

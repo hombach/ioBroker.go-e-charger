@@ -330,8 +330,12 @@ If you enjoyed this project – or are just feeling generous – consider buying
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
 -->
+
 ### **WORK IN PROGRESS**
 
+- (HombachC) less memory and database load: per-instance HTTP client with interceptor cleanup on unload (fixes compact-mode leak), and periodic ChargeManager/statistics polling now reads subscribed foreign states and own wallbox metrics from memory instead of querying js-controller every cycle
+- (HombachC) less CPU and database load: states are created only once (object cache) and read-only states are only written when their value changes; faster empty check for state reads
+- (HombachC) updated dependencies
 - (typhosj) ChargeManager: optional learned charging power (off by default). It learns the power the connected vehicle draws at each charging current and picks the current by that power instead of 230 V per phase, for vehicles with a low power factor at low current - a Renault Zoe held at 8 A drew 4.1 kW instead of 5.5 kW while the rest of the surplus went to the grid (#931)
 
 ### 1.13.0 (2026-12-14)

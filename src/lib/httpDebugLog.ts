@@ -74,19 +74,20 @@ function formatDuration(durationMs: number): string {
  * @param instance axios instance the adapter talks to the chargers with
  * @param debug debug logger, e.g. `message => this.log.debug(message)`
  * @param now clock in ms (for tests)
+ * @returns cleanup function that ejects the registered request and response interceptors
  */
-export function attachHttpDebugLog(instance: AxiosInstance, debug: (message: string) => void, now: () => number = Date.now): void {
+export function attachHttpDebugLog(instance: AxiosInstance, debug: (message: string) => void, now: () => number = Date.now): () => void {
 	const started = new WeakMap<object, number>();
 	const elapsed = (config: object | undefined): number => {
 		const start = config ? started.get(config) : undefined;
 		return start === undefined ? Number.NaN : now() - start;
 	};
-	instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+	const requestInterceptorId = instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
 		started.set(config, now());
 		debug(httpRequestLine(config.method, instance.getUri(config)));
 		return config;
 	});
-	instance.interceptors.response.use(
+	const responseInterceptorId = instance.interceptors.response.use(
 		(response: AxiosResponse) => {
 			debug(httpResponseLine(instance.getUri(response.config), response.status, elapsed(response.config), response.data));
 			return response;
@@ -96,4 +97,8 @@ export function attachHttpDebugLog(instance: AxiosInstance, debug: (message: str
 			return Promise.reject(error);
 		},
 	);
+	return () => {
+		instance.interceptors.request.eject(requestInterceptorId);
+		instance.interceptors.response.eject(responseInterceptorId);
+	};
 }
