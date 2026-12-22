@@ -29,6 +29,21 @@ class ProjectUtils {
         }
         ids.add(id);
     }
+    async writeOrConfirm(stateName, value, writeable, dontUpdate, type) {
+        if (!dontUpdate) {
+            await this.writeValue(stateName, value, writeable);
+            return;
+        }
+        const existing = await this.adapter.getStateAsync(stateName);
+        const val = existing?.val;
+        const valid = val !== null && val !== undefined && typeof val === type && !(type === "number" && Number.isNaN(val));
+        if (!existing || !valid) {
+            await this.writeValue(stateName, value, writeable);
+        }
+        else if (!existing.ack) {
+            await this.writeValue(stateName, val, writeable);
+        }
+    }
     async writeValue(id, value, writeable) {
         const values = this.cacheEntry().values;
         if (!writeable && values.has(id) && Object.is(values.get(id), value)) {
@@ -160,9 +175,7 @@ class ProjectUtils {
                 write: writeable,
             };
             await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
-            if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-                await this.writeValue(stateName, value, writeable);
-            }
+            await this.writeOrConfirm(stateName, value, writeable, dontUpdate, "string");
         }
     }
     async checkAndSetValueNumber(stateName, value, description = "-", unit, role = "value", writeable = false, dontUpdate = false, forceMode = false, min, max, step) {
@@ -180,9 +193,7 @@ class ProjectUtils {
                 ...(step != null ? { step } : {}),
             };
             await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
-            if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-                await this.writeValue(stateName, value, writeable);
-            }
+            await this.writeOrConfirm(stateName, value, writeable, dontUpdate, "number");
         }
     }
     async checkAndSetValueBoolean(stateName, value, description = "-", role = "indicator", writeable = false, dontUpdate = false, forceMode = false) {
@@ -196,9 +207,7 @@ class ProjectUtils {
                 write: writeable,
             };
             await this.ensureObject(stateName, { type: "state", common: commonObj, native: {} }, forceMode);
-            if (!dontUpdate || !(await this.adapter.getStateAsync(stateName))) {
-                await this.writeValue(stateName, value, writeable);
-            }
+            await this.writeOrConfirm(stateName, value, writeable, dontUpdate, "boolean");
         }
     }
     async checkAndSetFolder(folderObjectName, name, icon = "", forceMode = false) {

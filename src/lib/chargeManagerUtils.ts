@@ -1,4 +1,4 @@
-import { DIAGNOSTIC_V2_ONLY_KEYS, LIVE_DIAGNOSTIC_STATES } from "./datapoints";
+import { DIAGNOSTIC_V2_KEYS, DIAGNOSTIC_V2_ONLY_KEYS, LIVE_DIAGNOSTIC_STATES } from "./datapoints";
 
 export const MIN_CHARGE_CURRENT = 6;
 export const MAX_CHARGE_CURRENT = 32;
@@ -2291,6 +2291,53 @@ export const RFID_V2_CARD_SLOT_KEYS: readonly string[] = RFID_V2_FILTER_KEYS.fil
 export const API_V2_ONLY_FILTER_KEYS: readonly string[] = [...API_V2_ONLY_STATUS_KEYS, ...RFID_V2_CARD_SLOT_KEYS];
 
 /**
+ * API V2 status keys requested from a gen 3+ charger that also supports API V1 (e.g. HOMEfix V3, Gemini).
+ * Covers every field needed by both `ParseStatusAPIV1` (via {@link statusV1FromV2}) and `ParseStatusAPIV2`
+ * so a single HTTP GET per cycle suffices instead of polling both `/status` and `/api/status`.
+ * Includes `acs` and `cll` alongside `ast` and `cbl` so {@link normalizeStatusV2} handles firmware 60.x
+ * fallbacks seamlessly.
+ */
+export const API_V2_STATUS_KEYS: readonly string[] = [
+	"alw",
+	"frc",
+	"modelStatus",
+	"mptwt",
+	"acu",
+	"eto",
+	"amp",
+	"rbc",
+	"rbt",
+	"car",
+	"pha",
+	"fwv",
+	"nrg",
+	"psm",
+	"typ",
+	"fhz",
+	"trx",
+	"ast",
+	"acs",
+	"ama",
+	"cbl",
+	"cll",
+	"mca",
+];
+
+/** Full API V2 status filter for gen 3+ chargers that also have API V1 (status + RFID + diagnostics) */
+export const API_V2_FILTER_KEYS: readonly string[] = [...API_V2_STATUS_KEYS, ...RFID_V2_FILTER_KEYS, ...DIAGNOSTIC_V2_KEYS];
+
+/**
+ * URL of the status read of a gen 3+ charger that also supports API V1.
+ *
+ * @param ipAddress IP address (and optional port) of the charger
+ * @param unfiltered read the full status without a filter (after the charger refused the filter)
+ * @returns the `/api/status` URL
+ */
+export function apiV2StatusUrl(ipAddress: string, unfiltered: boolean): string {
+	return unfiltered ? `http://${ipAddress}/api/status` : `http://${ipAddress}/api/status?filter=${API_V2_FILTER_KEYS.join(",")}`;
+}
+
+/**
  * URL of the status read of a charger without API V1.
  *
  * @param ipAddress IP address (and optional port) of the charger
@@ -2299,6 +2346,23 @@ export const API_V2_ONLY_FILTER_KEYS: readonly string[] = [...API_V2_ONLY_STATUS
  */
 export function apiV2OnlyStatusUrl(ipAddress: string, unfiltered: boolean): string {
 	return unfiltered ? `http://${ipAddress}/api/status` : `http://${ipAddress}/api/status?filter=${API_V2_ONLY_FILTER_KEYS.join(",")}`;
+}
+
+/**
+ * Whether a failed primary API V2 poll on a charger that also supports API V1 should fall back to
+ * API V1 (`/status`) rather than marking the charger unreachable immediately.
+ *
+ * Only HTTP 404 (HTTP API v2 disabled in the go-e app) and 401/403 (HTTP API v2 password-protected)
+ * indicate that the charger itself is reachable while API V2 is unavailable. Network timeouts and
+ * connection errors mean the charger is unreachable on both APIs, so an immediate V1 retry would only
+ * double the timeout delay.
+ *
+ * @param error error caught around the API V2 request
+ * @returns true when the adapter should clear `HardwareMin3` and fall back to API V1
+ */
+export function shouldFallbackApiV2ToV1(error: unknown): boolean {
+	const status = httpStatusOf(error);
+	return status === 404 || status === 401 || status === 403;
 }
 
 /**

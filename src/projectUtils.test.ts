@@ -9,7 +9,10 @@ interface Calls {
 	writes: { id: string; val: unknown; ack: boolean }[];
 }
 
-function fakeAdapter(existingObjects: string[] = []): { adapter: utils.AdapterInstance; calls: Calls } {
+function fakeAdapter(
+	existingObjects: string[] = [],
+	state: ioBroker.State | null = { val: 1, ack: true, ts: 0, lc: 0, from: "test" },
+): { adapter: utils.AdapterInstance; calls: Calls } {
 	const calls: Calls = { created: [], extended: [], objectReads: [], writes: [] };
 	const adapter = {
 		setObjectNotExistsAsync: (id: string) => {
@@ -24,7 +27,7 @@ function fakeAdapter(existingObjects: string[] = []): { adapter: utils.AdapterIn
 			calls.objectReads.push(id);
 			return Promise.resolve(existingObjects.includes(id) ? { _id: id } : null);
 		},
-		getStateAsync: () => Promise.resolve({ val: 1, ack: true, ts: 0, lc: 0, from: "test" }),
+		getStateAsync: () => Promise.resolve(state),
 		setState: (id: string, state: { val: unknown; ack: boolean }) => {
 			calls.writes.push({ id, val: state.val, ack: state.ack });
 			return Promise.resolve();
@@ -206,4 +209,45 @@ describe("ProjectUtils isLikeEmpty", () => {
 			assert.equal(pu.isLikeEmpty(input), expected);
 		});
 	}
+});
+
+describe("ProjectUtils dontUpdate: seed or acknowledge settings on startup", () => {
+	const st = (val: unknown, ack: boolean): ioBroker.State => ({ val, ack, ts: 0, lc: 0, from: "test" }) as ioBroker.State;
+	const id = "Wallbox_0.Settings.Charge3Phase";
+	const cc = "Wallbox_0.Settings.ChargeCurrent";
+
+	it("writes the default with ack=true for a fresh state", async () => {
+		const { adapter, calls } = fakeAdapter([], null);
+		await new ProjectUtils(adapter).checkAndSetValueBoolean(id, false, "-", "switch", true, true);
+		assert.deepEqual(calls.writes, [{ id, val: false, ack: true }]);
+	});
+
+	it("writes the default with ack=true when val is null or undefined", async () => {
+		for (const val of [null, undefined]) {
+			const { adapter, calls } = fakeAdapter([], st(val, false));
+			await new ProjectUtils(adapter).checkAndSetValueBoolean(id, false, "-", "switch", true, true);
+			assert.deepEqual(calls.writes, [{ id, val: false, ack: true }]);
+		}
+	});
+
+	it("writes the default when the stored value has the wrong type", async () => {
+		const { adapter, calls } = fakeAdapter([], st("abc", true));
+		await new ProjectUtils(adapter).checkAndSetValueNumber(cc, 6, "-", "A", "level", true, true);
+		assert.deepEqual(calls.writes, [{ id: cc, val: 6, ack: true }]);
+	});
+
+	it("confirms a valid unacknowledged user value with ack=true", async () => {
+		const { adapter, calls } = fakeAdapter([], st(true, false));
+		await new ProjectUtils(adapter).checkAndSetValueBoolean(id, false, "-", "switch", true, true);
+		assert.deepEqual(calls.writes, [{ id, val: true, ack: true }]);
+		const num = fakeAdapter([], st(16, false));
+		await new ProjectUtils(num.adapter).checkAndSetValueNumber(cc, 6, "-", "A", "level", true, true);
+		assert.deepEqual(num.calls.writes, [{ id: cc, val: 16, ack: true }]);
+	});
+
+	it("does not rewrite a valid acknowledged value", async () => {
+		const { adapter, calls } = fakeAdapter([], st(false, true));
+		await new ProjectUtils(adapter).checkAndSetValueBoolean(id, true, "-", "switch", true, true);
+		assert.equal(calls.writes.length, 0);
+	});
 });

@@ -106,6 +106,7 @@ import {
 	API_V2_ONLY_FILTER_KEYS,
 	RFID_V2_CARD_SLOT_KEYS,
 	apiV2OnlyStatusUrl,
+	apiV2StatusUrl,
 	retryApiV2Unfiltered,
 	activePhasesFromFlags,
 	enabledPhasesState,
@@ -2554,10 +2555,13 @@ describe("ChargeManager safety helpers", () => {
 			}
 			assert.equal(RFID_V2_FILTER_KEYS.length, 31);
 			const source = readFileSync(join(__dirname, "main.ts"), "utf8");
-			const filter = /api\/status\?filter=([^`]*)`/.exec(source)?.[1] ?? "";
-			assert.ok(filter.includes("RFID_V2_FILTER_KEYS"), "V2 filter uses RFID_V2_FILTER_KEYS");
+			assert.ok(source.includes("apiV2StatusUrl(ipAddress, info.ApiV2Unfiltered)"), "V2 read uses apiV2StatusUrl");
+			const filterKeys = new URL(apiV2StatusUrl("192.0.2.1", false)).searchParams.get("filter")?.split(",") ?? [];
+			for (const key of RFID_V2_FILTER_KEYS) {
+				assert.ok(filterKeys.includes(key), `V2 filter includes ${key}`);
+			}
 			for (const v1Key of ["rca", "rna", "eca", "ec1"]) {
-				assert.ok(!filter.split(/[,$]/).includes(v1Key), `V2 filter still requests ${v1Key}`);
+				assert.ok(!filterKeys.includes(v1Key), `V2 filter still requests ${v1Key}`);
 			}
 		});
 	});
@@ -2769,9 +2773,9 @@ describe("ChargeManager safety helpers", () => {
 			assert.ok(url.startsWith("http://<IP>/api/status?filter=alw,frc,modelStatus,"));
 			assert.ok(url.endsWith(",c9n,c9e,c9i"));
 			assert.equal(apiV2OnlyStatusUrl("<IP>", true), "http://<IP>/api/status");
-			// the read of chargers with API V1 (Gemini) keeps its filter including ast, cbl and cards
+			// the read of gen 3+ chargers with API V1 (Gemini) keeps its filter including ast, cbl and cards via apiV2StatusUrl
 			const source = readFileSync(join(__dirname, "main.ts"), "utf8");
-			assert.ok(source.includes("trx,ast,ama,cbl,mca,${RFID_V2_FILTER_KEYS.join"));
+			assert.ok(source.includes("apiV2StatusUrl(ipAddress, info.ApiV2Unfiltered)"));
 		});
 
 		it("retries a refused filtered read once without filter - only for HTTP 400", () => {
@@ -3251,11 +3255,23 @@ describe("Settings.ChargeCurrent across an adapter restart", () => {
 
 	it("keeps a stored charge current, including values outside the current range", async () => {
 		// the range is applied where ChargeNOW uses the value, so a stored 0 or 32 is clamped there
-		for (const val of [16, 6, 0, 32, null]) {
+		for (const val of [16, 6, 0, 32]) {
 			const { adapter, writes } = fakeAdapter(state(val));
 			await create(adapter);
 			assert.deepEqual(writes, [], `stored ${val}`);
 		}
+	});
+
+	it("seeds the start value when the stored state has no value (null)", async () => {
+		const { adapter, writes } = fakeAdapter(state(null));
+		await create(adapter);
+		assert.deepEqual(writes, [{ val: 6, ack: true }]);
+	});
+
+	it("acknowledges an unconfirmed stored charge current without changing it", async () => {
+		const { adapter, writes } = fakeAdapter({ ...state(16), ack: false });
+		await create(adapter);
+		assert.deepEqual(writes, [{ val: 16, ack: true }]);
 	});
 
 	it("writes the start value only when there is no stored state", async () => {
