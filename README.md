@@ -319,6 +319,10 @@ If you enjoyed this project – or are just feeling generous – consider buying
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+
+- (HombachC) run adapter tests on Ubuntu and Windows only (removed macOS from the GitHub Actions test matrix)
+
 ### 1.13.1 (2026-12-21)
 
 - (HombachC) less HTTP traffic and CPU load: gen 3+ chargers with HTTP API v2 enabled are now polled in a single `/api/status` request per cycle instead of polling both API v1 (`/status`) and API v2 (`/api/status`), while preserving automatic API v1 fallback for gen 1/2 or when API v2 is disabled
