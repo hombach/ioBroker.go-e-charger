@@ -1112,9 +1112,11 @@ export function learnChargePower(learned: LearnedChargePower | null, sample: Cha
 }
 
 /**
- * Charging power a current is expected to draw: the learned power of the step; else scaled from
- * the nearest learned step at most {@link LEARN_CHARGE_POWER_NEAR_A} away, the lower one first;
- * else 230 V x A, which keeps a current far from anything learned where the 230 V formula has it.
+ * Charging power a current is expected to draw: the learned power of the step; else scaled down
+ * from the nearest learned step at most {@link LEARN_CHARGE_POWER_NEAR_A} above; else scaled up from
+ * the nearest one as far below, but never less than 230 V x A; else 230 V x A. The power factor of a
+ * vehicle can rise with the current, so scaling up alone would expect too little (Zoe, three phases:
+ * 5.1 kW at 10 A from 8 A, it draws 6.2 kW).
  *
  * @param amps Current in amperes
  * @param phases Phase count
@@ -1122,19 +1124,22 @@ export function learnChargePower(learned: LearnedChargePower | null, sample: Cha
  * @returns Expected charging power in watts
  */
 export function chargePowerAt(amps: number, phases: number, learned: LearnedChargePower | null | undefined): number {
+	const nominal = amps * PHASE_VOLTAGE * phases;
 	const known = learned?.[phases];
-	if (known) {
-		if (Number.isFinite(known[amps])) {
-			return known[amps];
-		}
-		for (let distance = 1; distance <= LEARN_CHARGE_POWER_NEAR_A; distance++) {
-			const near = [amps - distance, amps + distance].find(step => step > 0 && Number.isFinite(known[step]));
-			if (near !== undefined) {
-				return (known[near] * amps) / near;
-			}
+	if (!known) {
+		return nominal;
+	}
+	for (let step = amps; step <= amps + LEARN_CHARGE_POWER_NEAR_A; step++) {
+		if (step > 0 && Number.isFinite(known[step])) {
+			return (known[step] * amps) / step;
 		}
 	}
-	return amps * PHASE_VOLTAGE * phases;
+	for (let step = amps - 1; step >= amps - LEARN_CHARGE_POWER_NEAR_A; step--) {
+		if (step > 0 && Number.isFinite(known[step])) {
+			return Math.max(nominal, (known[step] * amps) / step);
+		}
+	}
+	return nominal;
 }
 
 /** What {@link trackChargePower} keeps between control cycles. */

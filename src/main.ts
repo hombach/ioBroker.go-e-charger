@@ -302,6 +302,7 @@ class go_e_charger extends utils.Adapter {
 				ActivePhases: 0,
 				PhaseAutoNoticeLogged: false,
 				MeasuredMaxChargeAmp: 0,
+				MeasuredMaxPhaseCurrent: 0,
 				BatteryReady: false,
 				CarState: 0,
 				MinAmp: 6,
@@ -1570,6 +1571,7 @@ class go_e_charger extends utils.Adapter {
 		// internal live data: no vehicle known, nothing drawn - so neither the surplus nor the current budget counts it
 		info.CarState = 0;
 		info.MeasuredMaxChargeAmp = 0;
+		info.MeasuredMaxPhaseCurrent = 0;
 		info.ForceState = Number.NaN;
 		await this.setState(`Wallbox_${iWB}.info.connection`, { val: false, ack: true });
 		for (const state of LIVE_WALLBOX_STATES) {
@@ -1796,6 +1798,7 @@ class go_e_charger extends utils.Adapter {
 		});
 		// actually drawn current, used by the installation budget to reclaim unused capacity (measured loop)
 		this.wallboxInfoList[iWB].MeasuredMaxChargeAmp = Math.round(measuredMaxPhaseCurrent);
+		this.wallboxInfoList[iWB].MeasuredMaxPhaseCurrent = measuredMaxPhaseCurrent;
 		this.wallboxInfoList[iWB].Firmware = status.fwv;
 		void this.projectUtils.checkAndSetValue(`${basePath}.info.firmwareVersion`, status.fwv, `Firmware version of charger`, `info.firmware`);
 		// access control (API V1 ast): 0 = open, 1 = RFID/App required, 2 = electricity price/automatic.
@@ -2577,7 +2580,7 @@ class go_e_charger extends utils.Adapter {
 					phasesInUse: inUse || info.GridPhases,
 					amps: Number(info.Reported.amp),
 					powerW: Number(info.ChargePower),
-					measuredAmp: info.MeasuredMaxChargeAmp,
+					measuredAmp: info.MeasuredMaxPhaseCurrent,
 				});
 			}
 

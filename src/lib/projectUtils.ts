@@ -136,6 +136,8 @@ export interface IWallboxInfo {
 	 * MeasuredMaxChargeAmp
 	 */
 	MeasuredMaxChargeAmp: number;
+	/** Highest measured phase current in amperes, not rounded (`MeasuredMaxChargeAmp` is) */
+	MeasuredMaxPhaseCurrent: number;
 	/**
 	 * Whether the configured battery policy currently permits EV charging
 	 */

@@ -191,7 +191,7 @@ In the battery-aware modes, EV charging is disabled below `Settings.Setpoint_Hom
 The target current assumes that every ampere draws 230 V per phase. Some vehicles draw the set current in full but at a low power factor at low current, so they take far less power than that: a Renault Zoe on three phases draws 4.1 kW at 8 A instead of 5.5 kW, and the controller held 8 A with 6 kW of surplus while the rest went to the grid. With **Learn the charging power of the vehicle per charging current** (default off) ChargeManager learns what the connected vehicle really draws:
 
 - While the vehicle charges, the measured charging power of the current set at the charger is learned per phase count, once the charger reported the same current in two reads in a row. A reading in which the vehicle draws less than 85 % of the set current is not learned: that is the vehicle tapering off at the end of the charge, not the power of the current.
-- The target current is the highest current whose learned power fits into the available power. A current not learned yet is estimated from a learned one at most 2 A away, otherwise with 230 V per phase.
+- The target current is the highest current whose learned power fits into the available power. A current not learned yet is estimated from a learned one at most 2 A above it. Without one it counts with at least 230 V per phase, because the power factor can rise with the current.
 - The next current up is set as soon as its learned power fits; one that was not learned yet still waits until the target is 2 A higher, as without learning. The way down is unchanged.
 - The learned values belong to the vehicle: they are forgotten when it is unplugged, when ChargeManager takes over the wallbox and when the adapter restarts. The debug log shows them in the ChargeManager line of each wallbox.
 - The automatic one-/three-phase switching still uses 230 V per phase.
@@ -332,6 +332,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
 -->
 ### **WORK IN PROGRESS**
 
+- (HombachC) run adapter tests on Ubuntu and Windows only (removed macOS from the GitHub Actions test matrix)
 - (typhosj) ChargeManager: optional learned charging power (off by default). It learns the power the connected vehicle draws at each charging current and picks the current by that power instead of 230 V per phase, for vehicles with a low power factor at low current - a Renault Zoe held at 8 A drew 4.1 kW instead of 5.5 kW while the rest of the surplus went to the grid (#931)
 
 ### 1.13.1 (2026-12-21)

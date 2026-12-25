@@ -468,19 +468,22 @@ function learnChargePower(learned, sample) {
     return { ...base, [phases]: { ...base[phases], [amps]: Math.round(power) } };
 }
 function chargePowerAt(amps, phases, learned) {
+    const nominal = amps * exports.PHASE_VOLTAGE * phases;
     const known = learned?.[phases];
-    if (known) {
-        if (Number.isFinite(known[amps])) {
-            return known[amps];
-        }
-        for (let distance = 1; distance <= exports.LEARN_CHARGE_POWER_NEAR_A; distance++) {
-            const near = [amps - distance, amps + distance].find(step => step > 0 && Number.isFinite(known[step]));
-            if (near !== undefined) {
-                return (known[near] * amps) / near;
-            }
+    if (!known) {
+        return nominal;
+    }
+    for (let step = amps; step <= amps + exports.LEARN_CHARGE_POWER_NEAR_A; step++) {
+        if (step > 0 && Number.isFinite(known[step])) {
+            return (known[step] * amps) / step;
         }
     }
-    return amps * exports.PHASE_VOLTAGE * phases;
+    for (let step = amps - 1; step >= amps - exports.LEARN_CHARGE_POWER_NEAR_A; step--) {
+        if (step > 0 && Number.isFinite(known[step])) {
+            return Math.max(nominal, (known[step] * amps) / step);
+        }
+    }
+    return nominal;
 }
 function trackChargePower(track, reading) {
     if (isVehicleDisconnected(reading.carState)) {

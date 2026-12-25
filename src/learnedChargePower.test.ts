@@ -88,6 +88,9 @@ describe("learned charging power (#931)", () => {
 			const learned = {};
 			assert.equal(learnChargePower(learned, sample({ amps: 12, measuredAmp: 8.1, powerW: 4200 })), learned);
 			assert.equal(learnChargePower(learned, sample({ amps: 10, measuredAmp: 8.4 })), learned);
+			// rounded to whole amperes both would pass
+			assert.equal(learnChargePower(learned, sample({ amps: 8, measuredAmp: 6.6 })), learned);
+			assert.equal(learnChargePower(learned, sample({ amps: 16, measuredAmp: 13.5 })), learned);
 		});
 
 		it("ignores samples that are not steady or not valid", () => {
@@ -121,11 +124,24 @@ describe("learned charging power (#931)", () => {
 			assert.equal(chargePowerAt(9, 3, zoe), 5450);
 		});
 
-		it("scales an unknown step from the nearest learned one, the lower one first", () => {
-			assert.equal(chargePowerAt(10, 3, zoe), (5450 * 10) / 9);
+		it("scales an unknown step down from the nearest learned one above it", () => {
 			assert.equal(chargePowerAt(7, 3, zoe), (4100 * 7) / 8);
-			// 11 A: 10 and 12 unknown, 9 A is two below
-			assert.equal(chargePowerAt(11, 3, zoe), (5450 * 11) / 9);
+			assert.equal(chargePowerAt(6, 3, zoe), (4100 * 6) / 8);
+			// 9 A lies between two learned steps: the one above counts
+			assert.equal(chargePowerAt(9, 3, { 3: { 8: 4100, 10: 6200 } }), (6200 * 9) / 10);
+		});
+
+		it("never estimates a step above the learned ones below 230 V per phase", () => {
+			// the power factor of the Zoe rises with the current: 8 A scaled up gives 5125 W at 10 A, it draws 6200 W
+			const learned = { 3: { 8: 4100 } };
+			assert.equal(chargePowerAt(9, 3, learned), 9 * PHASE_VOLTAGE * 3);
+			assert.equal(chargePowerAt(10, 3, learned), 10 * PHASE_VOLTAGE * 3);
+			assert.equal(chargePowerAt(10, 3, zoe), 10 * PHASE_VOLTAGE * 3);
+		});
+
+		it("scales up a learned step above 230 V per phase", () => {
+			// 240 V grid at full power factor
+			assert.equal(chargePowerAt(10, 3, { 3: { 8: 5760 } }), 7200);
 		});
 
 		it("falls back to 230 V per phase three or more amperes away from anything learned", () => {
@@ -149,6 +165,13 @@ describe("learned charging power (#931)", () => {
 			// 230 V x A says 8 A (5.52 kW); the Zoe draws 5.45 kW at 9 A
 			assert.equal(calculateOptimalChargeCurrent(calculation()), 8);
 			assert.equal(calculateOptimalChargeCurrent(calculation({ learnedPower: zoe })), 9);
+		});
+
+		it("does not pick a step the vehicle overdraws while only 8 A is learned", () => {
+			const learned = { 3: { 8: 4100 } };
+			assert.equal(calculateOptimalChargeCurrent(calculation({ solarPower: 5300, learnedPower: learned })), 8);
+			assert.equal(calculateOptimalChargeCurrent(calculation({ solarPower: 6209, learnedPower: learned })), 8);
+			assert.equal(calculateOptimalChargeCurrent(calculation({ solarPower: 6210, learnedPower: learned })), 9);
 		});
 
 		it("takes a step whose power equals the surplus", () => {
@@ -195,10 +218,10 @@ describe("learned charging power (#931)", () => {
 		});
 
 		it("keeps the deadband for a step that was not measured yet", () => {
-			// 9 A is only estimated from 8 A (4612 W), 10 A from 8 A too (5125 W): target 10, one ampere per cycle
+			// 9 A (6210 W) and 10 A (6900 W) are only estimated: target 10, one ampere per cycle
 			const learned = { 3: { 8: 4100 } };
-			assert.equal(decideChargeManager(controller({ learnedPower: learned, solarPower: 5000 })).nextState.currentAmp, 8);
-			assert.equal(decideChargeManager(controller({ learnedPower: learned, solarPower: 5200 })).nextState.currentAmp, 9);
+			assert.equal(decideChargeManager(controller({ learnedPower: learned, solarPower: 6899 })).nextState.currentAmp, 8);
+			assert.equal(decideChargeManager(controller({ learnedPower: learned, solarPower: 6900 })).nextState.currentAmp, 9);
 		});
 
 		it("does not hunt between two learned steps", () => {
@@ -243,6 +266,11 @@ describe("learned charging power (#931)", () => {
 			const [, withLearned] = decideChargeManagerFleet(shared, [participant({ maximumChargeCurrent: 9, learnedPower: zoe }), participant()]);
 			assert.equal(without.availablePower, 10000 - 9 * PHASE_VOLTAGE * 3);
 			assert.equal(withLearned.availablePower, 10000 - 5450);
+		});
+
+		it("reserves 230 V per phase for a step above the learned ones", () => {
+			const [, next] = decideChargeManagerFleet(shared, [participant({ maximumChargeCurrent: 9, learnedPower: { 3: { 8: 4100 } } }), participant()]);
+			assert.equal(next.availablePower, 10000 - 9 * PHASE_VOLTAGE * 3);
 		});
 	});
 
@@ -314,6 +342,11 @@ describe("learned charging power (#931)", () => {
 		it("learns and uses the power only when enabled", () => {
 			assert.ok(source.includes("if (this.config.learnChargePower) {"), "switch");
 			assert.ok(source.includes("learnedPower: this.config.learnChargePower ? info.ChargePowerTrack.learned : null"), "participant");
+		});
+
+		it("checks the taper against the unrounded phase current", () => {
+			assert.ok(source.includes("measuredAmp: info.MeasuredMaxPhaseCurrent,"), "reading");
+			assert.ok(source.includes("this.wallboxInfoList[iWB].MeasuredMaxPhaseCurrent = measuredMaxPhaseCurrent;"), "source");
 		});
 
 		it("starts every ChargeManager run with an empty table", () => {
