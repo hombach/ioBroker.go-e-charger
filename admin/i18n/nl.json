@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Negeert updates met ack=false (bijv. door scripts geschreven commando's); de laatste bevestigde waarde blijft in gebruik.",
 	"LBL_supplyLimitEnabled": "Leveringsgrens: laadstroom verlagen zolang het huis stroom van het net afneemt",
 	"LBL_supplyLimitEnabledHelp": "Voor installaties die minder leveren dan het berekende overschot, bijv. een hybride omvormer op zijn AC-grens of een thuisbatterij op zijn ontlaadgrens. Leert uit het netvermogen hoeveel de installatie levert en houdt het laden daaronder. Vereist het object van het netvermogen.",
+	"LBL_learnChargePower": "Laadvermogen van het voertuig per laadstroom leren",
+	"LBL_learnChargePowerHelp": "Voor voertuigen die minder vermogen opnemen dan 230 V × stroom, bijv. door een lage arbeidsfactor bij lage stroom. Tijdens het laden wordt het gemeten vermogen van elke laadstroom geleerd en kiest de ChargeManager de stroom op basis van dat vermogen in plaats van 230 V × stroom. Wordt vergeten wanneer het voertuig wordt losgekoppeld. Het schakelen tussen een en drie fasen rekent nog steeds met 230 V × stroom.",
 	"LBL_supplyLimitImportThreshold": "Netafname die telt als afname van het net [W]",
 	"LBL_supplyLimitImportThresholdHelp": "Een afname boven deze waarde terwijl een ChargeManager-wallbox laadt, verlaagt de leveringsgrens. Houd deze boven de normale regelafwijking van de omvormer.",
 	"LBL_supplyLimitImportMinutes": "Duur van de netafname vóór een eerste leveringsgrens [min]",

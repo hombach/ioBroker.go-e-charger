@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "忽略 ack=false 的更新（例如脚本写入的命令）；继续使用最后一个已确认的值。",
 	"LBL_supplyLimitEnabled": "供电限制：房屋从电网取电时降低充电电流",
 	"LBL_supplyLimitEnabledHelp": "适用于实际供电低于计算盈余的系统，例如达到交流上限的混合逆变器或达到放电上限的家用电池。根据电网功率学习系统能提供多少功率，并将充电保持在其以下。需要电网功率对象。",
+	"LBL_learnChargePower": "按充电电流学习车辆的充电功率",
+	"LBL_learnChargePowerHelp": "适用于实际功率低于 230 V × 电流的车辆，例如小电流时功率因数较低。车辆充电时会学习每个充电电流的实测功率，ChargeManager 按该功率而不是 230 V × 电流选择电流。拔下车辆后清除。单相/三相切换仍按 230 V × 电流计算。",
 	"LBL_supplyLimitImportThreshold": "视为从电网取电的购电功率 [W]",
 	"LBL_supplyLimitImportThresholdHelp": "ChargeManager 充电桩充电时，购电高于此值会降低供电限制。请设置在逆变器正常调节偏差之上。",
 	"LBL_supplyLimitImportMinutes": "首次供电限制前的购电持续时间 [分钟]",

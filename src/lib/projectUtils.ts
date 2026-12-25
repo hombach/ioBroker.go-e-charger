@@ -1,4 +1,5 @@
 import type * as utils from "@iobroker/adapter-core";
+import type { ChargePowerTrack } from "./chargeManagerUtils";
 
 /**
  * IWallboxInfo
@@ -135,6 +136,8 @@ export interface IWallboxInfo {
 	 * MeasuredMaxChargeAmp
 	 */
 	MeasuredMaxChargeAmp: number;
+	/** Highest measured phase current in amperes, not rounded (`MeasuredMaxChargeAmp` is) */
+	MeasuredMaxPhaseCurrent: number;
 	/**
 	 * Whether the configured battery policy currently permits EV charging
 	 */
@@ -230,6 +233,8 @@ export interface IWallboxInfo {
 	LastPhaseSwitchMs: number | null;
 	/** Phase count decided on or requested that waits for the charge release, `null` if none */
 	PendingPhases: number | null;
+	/** Charging power learned from the connected vehicle (admin `learnChargePower`), see `trackChargePower` */
+	ChargePowerTrack: ChargePowerTrack;
 	/**
 	 * CurrentHysteresis
 	 */

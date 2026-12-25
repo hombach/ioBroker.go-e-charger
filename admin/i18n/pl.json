@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Ignoruje aktualizacje z ack=false (np. polecenia zapisane przez skrypty); nadal używana jest ostatnia potwierdzona wartość.",
 	"LBL_supplyLimitEnabled": "Limit zasilania: obniżaj prąd ładowania, gdy dom pobiera energię z sieci",
 	"LBL_supplyLimitEnabledHelp": "Dla instalacji, które dostarczają mniej niż obliczona nadwyżka, np. falownik hybrydowy na swoim limicie AC lub magazyn domowy na swoim limicie rozładowania. Uczy się z mocy sieci, ile dostarcza instalacja, i utrzymuje ładowanie poniżej tej wartości. Wymaga obiektu mocy sieci.",
+	"LBL_learnChargePower": "Ucz się mocy ładowania pojazdu dla każdego prądu ładowania",
+	"LBL_learnChargePowerHelp": "Dla pojazdów, które pobierają mniej mocy niż 230 V × prąd, np. z powodu niskiego współczynnika mocy przy małym prądzie. Podczas ładowania zmierzona moc każdego prądu ładowania jest zapamiętywana, a ChargeManager wybiera prąd według tej mocy zamiast 230 V × prąd. Zapominana po odłączeniu pojazdu. Przełączanie jedno-/trójfazowe nadal liczy 230 V × prąd.",
 	"LBL_supplyLimitImportThreshold": "Pobór z sieci liczony jako pobieranie z sieci [W]",
 	"LBL_supplyLimitImportThresholdHelp": "Pobór powyżej tej wartości podczas ładowania wallboxa ChargeManagera obniża limit zasilania. Utrzymuj ją powyżej normalnej odchyłki regulacji falownika.",
 	"LBL_supplyLimitImportMinutes": "Czas trwania poboru z sieci przed pierwszym limitem zasilania [min]",

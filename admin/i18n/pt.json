@@ -38,6 +38,8 @@
 	"LBL_gridPowerAckOnlyHelp": "Ignora atualizações com ack=false (p. ex. comandos escritos por scripts); o último valor confirmado continua em uso.",
 	"LBL_supplyLimitEnabled": "Limite de fornecimento: reduzir a corrente de carga enquanto a casa consome da rede",
 	"LBL_supplyLimitEnabledHelp": "Para instalações que fornecem menos do que o excedente calculado, p. ex. um inversor híbrido no seu limite CA ou uma bateria doméstica no seu limite de descarga. Aprende da potência da rede quanto a instalação fornece e mantém a carga abaixo disso. Requer o objeto da potência da rede.",
+	"LBL_learnChargePower": "Aprender a potência de carga do veículo por corrente de carga",
+	"LBL_learnChargePowerHelp": "Para veículos que consomem menos potência do que 230 V × corrente, p. ex. devido a um fator de potência baixo com corrente baixa. Enquanto o veículo carrega, a potência medida de cada corrente de carga é aprendida e o ChargeManager escolhe a corrente por essa potência em vez de 230 V × corrente. É esquecida quando o veículo é desligado. A comutação monofásica/trifásica continua a usar 230 V × corrente.",
 	"LBL_supplyLimitImportThreshold": "Importação da rede que conta como consumo da rede [W]",
 	"LBL_supplyLimitImportThresholdHelp": "Uma importação acima deste valor enquanto uma wallbox do ChargeManager carrega reduz o limite de fornecimento. Mantenha-o acima do desvio normal de regulação do inversor.",
 	"LBL_supplyLimitImportMinutes": "Duração da importação da rede antes de um primeiro limite de fornecimento [min]",

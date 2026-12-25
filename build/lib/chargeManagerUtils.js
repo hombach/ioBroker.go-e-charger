@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PHASE_SWITCH_MODE_CHARGER_AUTO = exports.API_V1_STATUS_KEYS = exports.MODEL_STATUS_ACCESS_CONTROL_WAIT = exports.API_DETECT_RETRY_CYCLES = exports.API_V2_FILTER_KEYS = exports.API_V2_STATUS_KEYS = exports.API_V2_ONLY_FILTER_KEYS = exports.RFID_V2_CARD_SLOT_KEYS = exports.API_V2_ONLY_STATUS_KEYS = exports.API_V2_PROBE_KEYS = exports.RFID_V2_FILTER_KEYS = exports.RFID_CARD_SLOTS = exports.LIVE_WALLBOX_STATES = exports.DEMAND_HEADROOM = exports.RECLAIM_DELAY_CYCLES = exports.DEMAND_DEADBAND = exports.MAX_AMP_TOTAL = exports.RELEASE_RETRY_INTERVAL = exports.RELEASE_RETRY_LIMIT = exports.CAR_STATE_FINISHED = exports.PHASE_MODE_AUTO = exports.FORCE_STATE_ON = exports.FORCE_STATE_OFF = exports.FORCE_STATE_NEUTRAL = exports.IDLE_CHARGE_POWER = exports.IDLE_RELEASE_DELAY_MS = exports.DEFAULT_PHASE_TOGGLE_WAIT_MS = exports.SUPPLY_LIMIT_IMPORT_CYCLES = exports.SUPPLY_LIMIT_RANGES = exports.DEFAULT_SUPPLY_LIMIT_RELAX_RATE = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD = exports.CURRENT_DEADBAND = exports.PHASE_SWITCH_HYSTERESIS = exports.PHASE_SWITCH_DOWN_DELAY_MS = exports.PHASE_SWITCH_UP_DELAY_MS = exports.PHASE_SWITCH_DELAY_CYCLES = exports.PHASE_VOLTAGE = exports.DEFAULT_MAXIMUM_BATTERY_BONUS = exports.DEFAULT_RESERVE_POWER = exports.SHUTDOWN_DELAY_CYCLES = exports.START_CHARGE_CURRENT = exports.MAX_CHARGE_CURRENT = exports.MIN_CHARGE_CURRENT = void 0;
+exports.PHASE_SWITCH_MODE_CHARGER_AUTO = exports.API_V1_STATUS_KEYS = exports.MODEL_STATUS_ACCESS_CONTROL_WAIT = exports.API_DETECT_RETRY_CYCLES = exports.API_V2_FILTER_KEYS = exports.API_V2_STATUS_KEYS = exports.API_V2_ONLY_FILTER_KEYS = exports.RFID_V2_CARD_SLOT_KEYS = exports.API_V2_ONLY_STATUS_KEYS = exports.API_V2_PROBE_KEYS = exports.RFID_V2_FILTER_KEYS = exports.RFID_CARD_SLOTS = exports.LIVE_WALLBOX_STATES = exports.DEMAND_HEADROOM = exports.RECLAIM_DELAY_CYCLES = exports.DEMAND_DEADBAND = exports.MAX_AMP_TOTAL = exports.RELEASE_RETRY_INTERVAL = exports.RELEASE_RETRY_LIMIT = exports.CAR_STATE_FINISHED = exports.PHASE_MODE_AUTO = exports.FORCE_STATE_ON = exports.FORCE_STATE_OFF = exports.FORCE_STATE_NEUTRAL = exports.LEARN_CHARGE_POWER_NEAR_A = exports.LEARN_CHARGE_POWER_TAPER_SHARE = exports.LEARN_CHARGE_POWER_WEIGHT = exports.IDLE_CHARGE_POWER = exports.IDLE_RELEASE_DELAY_MS = exports.DEFAULT_PHASE_TOGGLE_WAIT_MS = exports.SUPPLY_LIMIT_IMPORT_CYCLES = exports.SUPPLY_LIMIT_RANGES = exports.DEFAULT_SUPPLY_LIMIT_RELAX_RATE = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_MINUTES = exports.DEFAULT_SUPPLY_LIMIT_IMPORT_THRESHOLD = exports.CURRENT_DEADBAND = exports.PHASE_SWITCH_HYSTERESIS = exports.PHASE_SWITCH_DOWN_DELAY_MS = exports.PHASE_SWITCH_UP_DELAY_MS = exports.PHASE_SWITCH_DELAY_CYCLES = exports.PHASE_VOLTAGE = exports.DEFAULT_MAXIMUM_BATTERY_BONUS = exports.DEFAULT_RESERVE_POWER = exports.SHUTDOWN_DELAY_CYCLES = exports.START_CHARGE_CURRENT = exports.MAX_CHARGE_CURRENT = exports.MIN_CHARGE_CURRENT = void 0;
 exports.resolveWallboxCurrentLimits = resolveWallboxCurrentLimits;
 exports.evaluateBatteryAvailability = evaluateBatteryAvailability;
 exports.calculateAvailableSurplusPower = calculateAvailableSurplusPower;
@@ -20,6 +20,9 @@ exports.phaseSwitchStartsWait = phaseSwitchStartsWait;
 exports.decideIdleRelease = decideIdleRelease;
 exports.decideChargeNowEnd = decideChargeNowEnd;
 exports.chargePowerFromStatusV1 = chargePowerFromStatusV1;
+exports.learnChargePower = learnChargePower;
+exports.chargePowerAt = chargePowerAt;
+exports.trackChargePower = trackChargePower;
 exports.withdrawReleaseWithModesOff = withdrawReleaseWithModesOff;
 exports.seedChargeManagerState = seedChargeManagerState;
 exports.releaseReadback = releaseReadback;
@@ -183,7 +186,15 @@ function calculateOptimalChargeCurrent(input) {
         return null;
     }
     const calculatedCurrent = Math.floor(availablePower / exports.PHASE_VOLTAGE / input.phases);
-    return Math.max(0, Math.min(calculatedCurrent, input.maximumChargeCurrent));
+    if (!input.learnedPower?.[input.phases]) {
+        return Math.max(0, Math.min(calculatedCurrent, input.maximumChargeCurrent));
+    }
+    for (let amps = input.maximumChargeCurrent; amps >= exports.MIN_CHARGE_CURRENT; amps--) {
+        if (chargePowerAt(amps, input.phases, input.learnedPower) <= availablePower) {
+            return amps;
+        }
+    }
+    return Math.max(0, Math.min(calculatedCurrent, exports.MIN_CHARGE_CURRENT - 1));
 }
 function resolveStartChargeCurrent(minimum, maximum) {
     return Math.min(Math.max(exports.START_CHARGE_CURRENT, minimum), maximum);
@@ -195,7 +206,7 @@ function describeHold(optimalCurrent, minimumCurrent, released) {
     return released ? "charging" : "ramping";
 }
 exports.CURRENT_DEADBAND = 2;
-function stepChargeCurrent(current, target, maximum = exports.MAX_CHARGE_CURRENT, minimum = exports.MIN_CHARGE_CURRENT, followDown = false) {
+function stepChargeCurrent(current, target, maximum = exports.MAX_CHARGE_CURRENT, minimum = exports.MIN_CHARGE_CURRENT, followDown = false, followUp = false) {
     const safeMaximum = Number.isInteger(maximum) && maximum >= exports.MIN_CHARGE_CURRENT && maximum <= exports.MAX_CHARGE_CURRENT ? maximum : exports.MAX_CHARGE_CURRENT;
     const safeMinimum = Number.isInteger(minimum) && minimum >= exports.MIN_CHARGE_CURRENT && minimum <= safeMaximum ? minimum : exports.MIN_CHARGE_CURRENT;
     const safeCurrent = Number.isFinite(current) ? Math.max(0, Math.min(Math.trunc(current), safeMaximum)) : 0;
@@ -207,7 +218,7 @@ function stepChargeCurrent(current, target, maximum = exports.MAX_CHARGE_CURRENT
     const start = resolveStartChargeCurrent(safeMinimum, safeMaximum);
     const reachesStart = safeCurrent < start && safeTarget >= start;
     const atRangeEnd = safeTarget <= safeMinimum || safeTarget === safeMaximum || reachesStart;
-    if (atRangeEnd || Math.abs(gap) >= exports.CURRENT_DEADBAND || (followDown && gap < 0)) {
+    if (atRangeEnd || Math.abs(gap) >= exports.CURRENT_DEADBAND || (followDown && gap < 0) || (followUp && gap > 0)) {
         return safeCurrent + Math.sign(gap);
     }
     return safeCurrent;
@@ -234,7 +245,8 @@ function decideChargeManager(input) {
     }
     const supplyLimited = isSupplyLimited(input);
     const tagged = (decision) => (supplyLimited ? { ...decision, supplyLimited: true } : decision);
-    const currentAmp = stepChargeCurrent(input.state.currentAmp, optimalCurrent, input.maximumChargeCurrent, input.minimumChargeCurrent, supplyLimited);
+    const nextStepMeasured = Number.isFinite(input.learnedPower?.[input.phases]?.[input.state.currentAmp + 1]);
+    const currentAmp = stepChargeCurrent(input.state.currentAmp, optimalCurrent, input.maximumChargeCurrent, input.minimumChargeCurrent, supplyLimited, nextStepMeasured);
     const startChargeCurrent = resolveStartChargeCurrent(input.minimumChargeCurrent, input.maximumChargeCurrent);
     const isRampingToRaisedMinimum = input.minimumChargeCurrent > exports.START_CHARGE_CURRENT && optimalCurrent >= input.minimumChargeCurrent && currentAmp < input.minimumChargeCurrent;
     let shutdownDelay = isRampingToRaisedMinimum ? 0 : updateShutdownDelay(currentAmp, input.minimumChargeCurrent, input.state.shutdownDelay);
@@ -323,11 +335,12 @@ function decideChargeManagerFleet(shared, participants) {
             phases: participant.phases,
             state: participant.state,
             released: participant.released,
+            learnedPower: participant.learnedPower,
         });
         const availablePower = calculateAvailableSurplusPower(surplus) ?? 0;
         if (participant.claimsPower) {
             const reservedCurrent = Math.max(decision.optimalCurrent ?? 0, decision.nextState.currentAmp);
-            claimedPower += reservedCurrent * exports.PHASE_VOLTAGE * participant.phases;
+            claimedPower += chargePowerAt(reservedCurrent, participant.phases, participant.learnedPower);
         }
         return { ...decision, availablePower };
     });
@@ -432,6 +445,63 @@ function chargePowerFromStatusV1(nrg) {
     }
     const power = Number(raw) * 10;
     return Number.isFinite(power) ? power : Number.NaN;
+}
+exports.LEARN_CHARGE_POWER_WEIGHT = 0.2;
+exports.LEARN_CHARGE_POWER_TAPER_SHARE = 0.85;
+exports.LEARN_CHARGE_POWER_NEAR_A = 2;
+function learnChargePower(learned, sample) {
+    const base = learned !== null && typeof learned === "object" ? learned : {};
+    const { phases, amps, powerW, measuredAmp } = sample;
+    if (sample.steady !== true ||
+        (phases !== 1 && phases !== 3) ||
+        !Number.isInteger(amps) ||
+        amps < exports.MIN_CHARGE_CURRENT ||
+        amps > exports.MAX_CHARGE_CURRENT ||
+        !Number.isFinite(powerW) ||
+        powerW < exports.IDLE_CHARGE_POWER ||
+        !Number.isFinite(measuredAmp) ||
+        measuredAmp < amps * exports.LEARN_CHARGE_POWER_TAPER_SHARE) {
+        return learned ?? base;
+    }
+    const old = base[phases]?.[amps];
+    const power = Number.isFinite(old) ? old + exports.LEARN_CHARGE_POWER_WEIGHT * (powerW - old) : powerW;
+    return { ...base, [phases]: { ...base[phases], [amps]: Math.round(power) } };
+}
+function chargePowerAt(amps, phases, learned) {
+    const nominal = amps * exports.PHASE_VOLTAGE * phases;
+    const known = learned?.[phases];
+    if (!known) {
+        return nominal;
+    }
+    for (let step = amps; step <= amps + exports.LEARN_CHARGE_POWER_NEAR_A; step++) {
+        if (step > 0 && Number.isFinite(known[step])) {
+            return (known[step] * amps) / step;
+        }
+    }
+    for (let step = amps - 1; step >= amps - exports.LEARN_CHARGE_POWER_NEAR_A; step--) {
+        if (step > 0 && Number.isFinite(known[step])) {
+            return Math.max(nominal, (known[step] * amps) / step);
+        }
+    }
+    return nominal;
+}
+function trackChargePower(track, reading) {
+    if (isVehicleDisconnected(reading.carState)) {
+        return { learned: {}, lastStep: null };
+    }
+    const charging = reading.released && reading.carState === 2 && reading.phases === reading.phasesInUse && (reading.phases === 1 || reading.phases === 3);
+    if (!charging) {
+        return { learned: track.learned, lastStep: null };
+    }
+    const step = `${reading.phases}/${reading.amps}`;
+    const learned = learnChargePower(track.learned, {
+        phases: reading.phases,
+        amps: reading.amps,
+        powerW: reading.powerW,
+        measuredAmp: reading.measuredAmp,
+        steady: step === track.lastStep,
+    });
+    return { learned, lastStep: step };
 }
 function withdrawReleaseWithModesOff(chargingAllowed, releasedByAdapter) {
     return releasedByAdapter === true && chargingAllowed === true;

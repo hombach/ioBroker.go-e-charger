@@ -535,6 +535,18 @@
 					"lg": 6,
 					"xl": 6,
 					"newLine": false
+				},
+				"learnChargePower": {
+					"type": "checkbox",
+					"label": "LBL_learnChargePower",
+					"help": "LBL_learnChargePowerHelp",
+					"default": false,
+					"xs": 12,
+					"sm": 12,
+					"md": 12,
+					"lg": 12,
+					"xl": 12,
+					"newLine": true
 				}
 			}
 		}
