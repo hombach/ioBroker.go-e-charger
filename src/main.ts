@@ -774,6 +774,7 @@ class go_e_charger extends utils.Adapter {
 				case "60.4":
 				case "60.5":
 				case "60.6":
+				case "61.0":
 					this.log.debug(`Init done, launching state machine`);
 					await this.setState(`Wallbox_${iWB}.info.connection`, { val: true, ack: true });
 					reachableChargers++;
