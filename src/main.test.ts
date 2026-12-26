@@ -3293,3 +3293,30 @@ describe("Settings.ChargeCurrent across an adapter restart", () => {
 		}
 	});
 });
+
+describe("supported firmware versions (firstStart)", () => {
+	// firstStart() cannot run in a unit test: loading main.ts needs a js-controller installation.
+	// So the supported-firmware switch is checked in the source instead.
+	const source = readFileSync(join(__dirname, "main.ts"), "utf8");
+	const firstStart = source.slice(source.indexOf("private async firstStart()"), source.indexOf("private scheduleStateMachine()"));
+	const switchStart = firstStart.indexOf("switch (this.wallboxInfoList[iWB].Firmware)");
+	const defaultStart = firstStart.indexOf("default:", switchStart);
+	const supportedCases = [...firstStart.slice(switchStart, defaultStart).matchAll(/case "([^"]+)":/g)].map(match => match[1]);
+
+	it("lists firmware 61.0 right after 60.6 as explicitly supported", () => {
+		assert.ok(switchStart > 0 && defaultStart > switchStart, "firstStart firmware switch found");
+		const index = supportedCases.indexOf("60.6");
+		assert.ok(index >= 0, "60.6 is supported");
+		assert.equal(supportedCases[index + 1], "61.0");
+	});
+
+	it("keeps the unknown-firmware warning and the Sentry message in the default branch only", () => {
+		const supportedBranch = firstStart.slice(switchStart, defaultStart);
+		const defaultBranch = firstStart.slice(defaultStart);
+		assert.ok(!supportedBranch.includes("Not explicitly supported firmware"));
+		assert.ok(!supportedBranch.includes("captureMessage"));
+		assert.ok(defaultBranch.includes("Not explicitly supported firmware"));
+		assert.ok(defaultBranch.includes('Sentry.captureMessage("Adapter go-e-Charger found unknown firmware"'));
+		assert.ok(!supportedCases.includes("61.1"), "only listed versions are supported");
+	});
+});
