@@ -392,6 +392,13 @@ class go_e_charger extends utils.Adapter {
 					true,
 				);
 				await this.projectUtils.checkAndSetChannel(`Wallbox_${iWB}.Power`, `current wallbox power data`, `go-eCharger.png`, true);
+				// Power.ChargeCurrent is read-only and was created with the writable role "level.current".
+				// checkAndSetValueNumber only creates missing objects, so correct the role of an existing state once at startup.
+				const powerChargeCurrentId = `Wallbox_${iWB}.Power.ChargeCurrent`;
+				const powerChargeCurrent = await this.getObjectAsync(powerChargeCurrentId);
+				if (powerChargeCurrent?.common && powerChargeCurrent.common.role !== "value.current") {
+					await this.extendObject(powerChargeCurrentId, { common: { role: "value.current" } });
+				}
 				await this.projectUtils.checkAndSetChannel(`Wallbox_${iWB}.Settings`, `states to dynamically adjust wallbox settings`, `go-eCharger.png`, true);
 				await this.projectUtils.checkAndSetChannel(`Wallbox_${iWB}.statistics`, `wallbox statistics data`, `go-eCharger.png`, true);
 
@@ -1720,7 +1727,7 @@ class go_e_charger extends utils.Adapter {
 				await this.projectUtils.checkAndSetValue(`${basePath}.info.carStateString`, `Error`, `State of connected car`, `text`);
 		}
 
-		void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, Number(status.amp), `Charge current output`, "A", "level.current");
+		void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, Number(status.amp), `Charge current output`, "A", "value.current");
 		void this.projectUtils.checkAndSetValueNumber(
 			`${basePath}.Power.ChargeCurrentVolatile`,
 			Number(status.amx),
@@ -2433,7 +2440,7 @@ class go_e_charger extends utils.Adapter {
 				} else {
 					// API V1 answers with the full status, API V2 only confirms the written key
 					const current = v2Write ? command.value : Number(JSON.parse(response.data).amp);
-					await this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, current, `Charge current output`, "A", "level.current");
+					await this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, current, `Charge current output`, "A", "value.current");
 				}
 			} catch (error) {
 				const rejection = v2Write ? apiV2ErrorRejection(error, v2Write.key) : null;
