@@ -229,6 +229,11 @@ class go_e_charger extends utils.Adapter {
                 await this.projectUtils.checkAndSetValueBoolean(`Wallbox_${iWB}.info.connection`, false, `Device connected`, "indicator.connected");
                 await this.projectUtils.checkAndSetValue(`Wallbox_${iWB}.info.ipAddress`, wallBox.ipAddress, `Configured IP address of charger`, "info.ip", false, false, true);
                 await this.projectUtils.checkAndSetChannel(`Wallbox_${iWB}.Power`, `current wallbox power data`, `go-eCharger.png`, true);
+                const powerChargeCurrentId = `Wallbox_${iWB}.Power.ChargeCurrent`;
+                const powerChargeCurrent = await this.getObjectAsync(powerChargeCurrentId);
+                if (powerChargeCurrent?.common && powerChargeCurrent.common.role !== "value.current") {
+                    await this.extendObject(powerChargeCurrentId, { common: { role: "value.current" } });
+                }
                 await this.projectUtils.checkAndSetChannel(`Wallbox_${iWB}.Settings`, `states to dynamically adjust wallbox settings`, `go-eCharger.png`, true);
                 await this.projectUtils.checkAndSetChannel(`Wallbox_${iWB}.statistics`, `wallbox statistics data`, `go-eCharger.png`, true);
                 await this.projectUtils.checkAndSetValueBoolean(`Wallbox_${iWB}.Settings.ChargeNOW`, false, `ChargeNOW enabled`, "switch", true, true);
@@ -1056,7 +1061,7 @@ class go_e_charger extends utils.Adapter {
             default:
                 await this.projectUtils.checkAndSetValue(`${basePath}.info.carStateString`, `Error`, `State of connected car`, `text`);
         }
-        void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, Number(status.amp), `Charge current output`, "A", "level.current");
+        void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, Number(status.amp), `Charge current output`, "A", "value.current");
         void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrentVolatile`, Number(status.amx), `Charge current output volatile`, "A", "value.current");
         this.wallboxInfoList[iWB].Reported = { alw: Number(status.alw), amp: Number(status.amp), amx: Number(status.amx) };
         const rejectsBefore = this.wallboxInfoList[iWB].ReleaseRejects;
@@ -1480,7 +1485,7 @@ class go_e_charger extends utils.Adapter {
                 }
                 else {
                     const current = v2Write ? command.value : Number(JSON.parse(response.data).amp);
-                    await this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, current, `Charge current output`, "A", "level.current");
+                    await this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.ChargeCurrent`, current, `Charge current output`, "A", "value.current");
                 }
             }
             catch (error) {
