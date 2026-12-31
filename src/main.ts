@@ -110,7 +110,7 @@ import {
 	type TotalCurrentAllocation,
 	type TotalCurrentParticipant,
 } from "./lib/chargeManagerUtils";
-import { DatapointWriter, diagnosticDatapoints, type StatusApi } from "./lib/datapoints";
+import { DatapointWriter, diagnosticDatapoints, sessionEnergyKWh, type StatusApi } from "./lib/datapoints";
 import { attachHttpDebugLog } from "./lib/httpDebugLog";
 import { ForeignStateCache } from "./lib/foreignStateCache";
 import { ProjectUtils, type IWallboxInfo } from "./lib/projectUtils";
@@ -1607,6 +1607,7 @@ class go_e_charger extends utils.Adapter {
 	 * @param status.alw - Allow charging
 	 * @param status.pha - Phases config
 	 * @param status.eto - Energy charged total
+	 * @param status.dws - Energy of the session in deca-watt-seconds (10 Ws, optional)
 	 * @param status.nrg - Energy states array
 	 * @param status.fwv - Firmware version
 	 * @param status.uby - Unlocked by RFID number
@@ -1631,6 +1632,7 @@ class go_e_charger extends utils.Adapter {
 			alw: string;
 			pha: number;
 			eto: number;
+			dws?: unknown;
 			nrg: number[];
 			fwv: string;
 			uby?: string | number;
@@ -1776,6 +1778,8 @@ class go_e_charger extends utils.Adapter {
 			"kWh",
 			"value.energy.consumed",
 		);
+		// API V2 reads publish the session energy in ParseStatusAPIV2 from the original status
+		await this.publishSessionEnergy(iWB, status, "v1");
 		this.wallboxInfoList[iWB].ChargePower = chargePowerFromStatusV1(status.nrg);
 		void this.projectUtils.checkAndSetValueNumber(
 			`${basePath}.Power.Charge`,
@@ -1939,6 +1943,7 @@ class go_e_charger extends utils.Adapter {
 	 * @param status.mptwt - Minimum time between two phase switches in milliseconds.
 	 * @param status.modelStatus - Reason why the charger charges or not (2 = waits for RFID/app authorization)
 	 * @param status.typ - Hardware version or type identifier.
+	 * @param status.wh - Energy in Wh since the car was connected (optional)
 	 * @param status.fhz - Grid frequency in Hz, 0 if unknown
 	 * @param status.trx - Transaction: null = none, 0 = without card, otherwise cardIndex + 1 (API V2 equivalent of V1 uby)
 	 * @param status.ast - Access control state
@@ -1964,6 +1969,7 @@ class go_e_charger extends utils.Adapter {
 			modelStatus?: number;
 			typ: string;
 			fhz?: unknown;
+			wh?: unknown;
 			trx?: number | null;
 			ast?: string | number;
 			ama?: number;
@@ -2013,6 +2019,7 @@ class go_e_charger extends utils.Adapter {
 		this.wallboxInfoList[iWB].PhaseToggleWaitMs = chargerPauseMs(status.mptwt, DEFAULT_PHASE_TOGGLE_WAIT_MS);
 		this.wallboxInfoList[iWB].Hardware = status.typ;
 		void this.projectUtils.checkAndSetValue(`${basePath}.info.hardwareVersion`, status.typ, `Hardware version of charger`, `info.hardware`);
+		await this.publishSessionEnergy(iWB, status, "v2");
 		const gridFrequency = gridFrequencyFromStatus(status.fhz);
 		if (gridFrequency !== null) {
 			void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.GridFrequency`, gridFrequency, `Grid frequency`, "Hz", "value.frequency");
@@ -2041,6 +2048,31 @@ class go_e_charger extends utils.Adapter {
 		this.logAuthorizationWait(iWB);
 		await this.publishDiagnostics(iWB, status, "v2", phaseFlagsFromV2(status.pha));
 		this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data with API V2`);
+	}
+
+	/**
+	 * Publishes the energy since the car was connected (#921). A missing, null or invalid value keeps the
+	 * previous value (e.g. when no car is connected).
+	 *
+	 * @param iWB - Index of the wallbox in the configuration list (wallBoxList)
+	 * @param status - The raw status object of the read
+	 * @param api - API the status object comes from
+	 */
+	private async publishSessionEnergy(iWB: number, status: object, api: StatusApi): Promise<void> {
+		const energy = sessionEnergyKWh(status, api);
+		if (energy !== null) {
+			try {
+				await this.projectUtils.checkAndSetValueNumber(
+					`Wallbox_${iWB}.statistics.sessionEnergy`,
+					energy,
+					`Energy charged since the car was connected`,
+					"kWh",
+					"value.energy.consumed",
+				);
+			} catch (error) {
+				this.log.debug(`Charger ${this.wallboxLabel(iWB)}: session energy not written: ${String(error)}`);
+			}
+		}
 	}
 
 	/**

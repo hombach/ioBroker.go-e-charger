@@ -1087,6 +1087,7 @@ class go_e_charger extends utils.Adapter {
         this.setWallboxHardwareLimits(iWB, this.combineHardwareMax(Number(status.ama), Number(status.cbl)), 0, basePath);
         this.wallboxInfoList[iWB].ChargedEnergy = status.eto / 10;
         void this.projectUtils.checkAndSetValueNumber(`${basePath}.statistics.chargedEnergy`, this.wallboxInfoList[iWB].ChargedEnergy, `Totally charged in wallbox lifetime`, "kWh", "value.energy.consumed");
+        await this.publishSessionEnergy(iWB, status, "v1");
         this.wallboxInfoList[iWB].ChargePower = (0, chargeManagerUtils_1.chargePowerFromStatusV1)(status.nrg);
         void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.Charge`, this.wallboxInfoList[iWB].ChargePower, `actual charging-power`, "W", "value.power");
         const measuredMaxPhaseCurrent = Math.max(...status.nrg.slice(4, 7)) / 10;
@@ -1198,6 +1199,7 @@ class go_e_charger extends utils.Adapter {
         this.wallboxInfoList[iWB].PhaseToggleWaitMs = (0, chargeManagerUtils_1.chargerPauseMs)(status.mptwt, chargeManagerUtils_1.DEFAULT_PHASE_TOGGLE_WAIT_MS);
         this.wallboxInfoList[iWB].Hardware = status.typ;
         void this.projectUtils.checkAndSetValue(`${basePath}.info.hardwareVersion`, status.typ, `Hardware version of charger`, `info.hardware`);
+        await this.publishSessionEnergy(iWB, status, "v2");
         const gridFrequency = (0, chargeManagerUtils_1.gridFrequencyFromStatus)(status.fhz);
         if (gridFrequency !== null) {
             void this.projectUtils.checkAndSetValueNumber(`${basePath}.Power.GridFrequency`, gridFrequency, `Grid frequency`, "Hz", "value.frequency");
@@ -1219,6 +1221,17 @@ class go_e_charger extends utils.Adapter {
         this.logAuthorizationWait(iWB);
         await this.publishDiagnostics(iWB, status, "v2", (0, chargeManagerUtils_1.phaseFlagsFromV2)(status.pha));
         this.log.debug(`got and parsed go-e charger ${this.wallboxLabel(iWB)} data with API V2`);
+    }
+    async publishSessionEnergy(iWB, status, api) {
+        const energy = (0, datapoints_1.sessionEnergyKWh)(status, api);
+        if (energy !== null) {
+            try {
+                await this.projectUtils.checkAndSetValueNumber(`Wallbox_${iWB}.statistics.sessionEnergy`, energy, `Energy charged since the car was connected`, "kWh", "value.energy.consumed");
+            }
+            catch (error) {
+                this.log.debug(`Charger ${this.wallboxLabel(iWB)}: session energy not written: ${String(error)}`);
+            }
+        }
     }
     async publishDiagnostics(iWB, status, api, phaseFlags) {
         const info = this.wallboxInfoList[iWB];
