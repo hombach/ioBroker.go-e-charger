@@ -382,7 +382,7 @@ If you enjoyed this project – or are just feeling generous – consider buying
 
 MIT License
 
-Copyright (c) 2020-2026 C.Hombach <go-e-charger@homba.ch>
+Copyright (c) 2020-2027 C.Hombach <go-e-charger@homba.ch>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
