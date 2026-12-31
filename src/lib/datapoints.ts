@@ -191,6 +191,25 @@ const round = (value: number, decimals: number): number => {
 };
 
 /**
+ * Energy since the car was connected (#921).
+ *
+ * API V1 reports dws in deca-watt-seconds (10 Ws), API V2 reports wh in Wh.
+ *
+ * @param status raw status object of the read
+ * @param status.dws API V1 session energy in deca-watt-seconds
+ * @param status.wh API V2 session energy in Wh
+ * @param api API the status object comes from
+ * @returns energy in kWh rounded to 3 decimals, or null when the key is missing, null or invalid
+ */
+export function sessionEnergyKWh(status: { dws?: unknown; wh?: unknown }, api: StatusApi): number | null {
+	const raw = numberOf(api === "v1" ? status.dws : status.wh);
+	if (raw === null || raw < 0) {
+		return null;
+	}
+	return round(raw / (api === "v1" ? 360000 : 1000), 3);
+}
+
+/**
  * Temperature sensors from the `tma` array, one datapoint per sensor (in °C). Entries that are not
  * numbers are skipped, but keep their position, so `info.temperature2` always is the second sensor.
  *

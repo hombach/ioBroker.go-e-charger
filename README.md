@@ -330,6 +330,10 @@ If you enjoyed this project – or are just feeling generous – consider buying
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+
+- (HombachC) added the read-only state `Wallbox_<n>.statistics.sessionEnergy`, the energy in kWh since the car was connected (HTTP API v1 `dws` and v2 `wh`, #921)
+
 ### 1.14.0 (2026-12-31)
 
 - (HombachC) fixed the role of the read-only state `Wallbox_<n>.Power.ChargeCurrent` from `level.current` to `value.current`; existing states are corrected once at startup

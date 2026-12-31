@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DatapointWriter = exports.MODEL_STATUS_TEXT = exports.LIVE_DIAGNOSTIC_STATES = exports.DIAGNOSTIC_V2_ONLY_KEYS = exports.DIAGNOSTIC_V2_KEYS = exports.MAX_TEMPERATURE_SENSORS = void 0;
 exports.numberOf = numberOf;
+exports.sessionEnergyKWh = sessionEnergyKWh;
 exports.temperatureDatapoints = temperatureDatapoints;
 exports.errorDatapoints = errorDatapoints;
 exports.modelStatusDatapoints = modelStatusDatapoints;
@@ -120,6 +121,13 @@ const round = (value, decimals) => {
     const factor = 10 ** decimals;
     return Math.round(value * factor) / factor;
 };
+function sessionEnergyKWh(status, api) {
+    const raw = numberOf(api === "v1" ? status.dws : status.wh);
+    if (raw === null || raw < 0) {
+        return null;
+    }
+    return round(raw / (api === "v1" ? 360000 : 1000), 3);
+}
 function temperatureDatapoints(tma) {
     if (!Array.isArray(tma)) {
         return [];
